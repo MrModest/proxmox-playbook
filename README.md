@@ -1,6 +1,6 @@
 # proxmox-playbook
 
-Ansible for the Proxmox VE host `hp-elitedesk` (192.168.178.115). Today it sets up one thing: a restic backup of the AI sandbox VM's home folder to Backblaze B2.
+Ansible for the Proxmox VE host `hp-elitedesk` (192.168.178.115). It sets ZFS properties on the VM disks and runs a restic backup of the AI sandbox VM's home folder to Backblaze B2.
 
 The VMs themselves are not created or configured here. A VM that exists is recovered from its PBS backup, not rebuilt.
 
@@ -16,12 +16,13 @@ The VMs themselves are not created or configured here. A VM that exists is recov
 ansible-playbook playbook.yml
 ```
 
-Run one role with its tag: `sandbox_backup`.
+Run one role with its tag: `zfs` or `sandbox_backup`.
 
 ## Roles
 
 | Role | Sets up |
 |---|---|
+| `zfs` | ZFS properties from `zfs_properties`, such as zstd compression on the AI sandbox's zvol |
 | `sandbox_backup` | restic, `/etc/restic`, the `sandbox-backup` script, its systemd services and timers, and a failure mail |
 
 ## Sandbox backup

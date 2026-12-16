@@ -1,0 +1,16 @@
+---
+- name: Read the current ZFS properties
+  ansible.builtin.command: zfs get -H -o value {{ item.property }} {{ item.dataset }}
+  loop: "{{ zfs_properties }}"
+  loop_control:
+    label: "{{ item.dataset }} {{ item.property }}"
+  register: zfs_current
+  changed_when: false
+
+- name: Set ZFS properties that differ
+  ansible.builtin.command: zfs set {{ item.item.property }}={{ item.item.value }} {{ item.item.dataset }}
+  loop: "{{ zfs_current.results }}"
+  loop_control:
+    label: "{{ item.item.dataset }} {{ item.item.property }}={{ item.item.value }}"
+  when: item.stdout != (item.item.value | string)
+  changed_when: true

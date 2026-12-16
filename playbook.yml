@@ -10,6 +10,11 @@
       tags: [always]
 
   tasks:
+    - name: ZFS dataset properties
+      ansible.builtin.import_role:
+        name: zfs
+      tags: [zfs]
+
     - name: Restic backup of the AI sandbox
       ansible.builtin.import_role:
         name: sandbox_backup

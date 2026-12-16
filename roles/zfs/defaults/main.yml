@@ -1,0 +1,8 @@
+---
+# ZFS properties to keep set. Only the listed datasets are touched.
+zfs_properties:
+  # Better ratio than lz4 on code and build output; applies to new writes only.
+  # Dedup stays off: `zdb -S rpool` simulated 1.11x, not worth 1-2 GB of RAM.
+  - dataset: rpool/data/vm-100-disk-0
+    property: compression
+    value: zstd
