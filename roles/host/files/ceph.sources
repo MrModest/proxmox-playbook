@@ -1,0 +1,6 @@
+Types: deb
+URIs: https://enterprise.proxmox.com/debian/ceph-tentacle
+Suites: trixie
+Components: enterprise
+Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+Enabled: false

@@ -16,22 +16,24 @@ PBS (VM 103) is the one VM managed here: it is rebuilt from this playbook rather
 ansible-playbook playbook.yml
 ```
 
-Run one role with its tag: `firewall`, `notifications`, `smartd`, `node_exporter`, `zfs`, `pbs`, `backup_job` or `sandbox_backup`.
+Run one role with its tag: `host`, `firewall`, `notifications`, `smartd`, `node_exporter`, `sandbox_vm`, `zfs`, `pbs`, `backup_job` or `sandbox_backup`.
 
 ## Roles
 
 | Role | Sets up |
 |---|---|
+| `host` | Root's authorized SSH keys (added before anything else, so the key is in place), then key-only SSH (`/etc/ssh/sshd_config.d/00-key-only.conf`), the APT repositories (no-subscription on, enterprise off), and the API token `root@pam!read-only` with `PVEAuditor` on `/`. A newly created token's secret goes to `/root/read-only-token.secret` on the host, since Proxmox shows it only once. |
 | `firewall` | The Proxmox firewall files, kept exactly as in `roles/firewall/files/`: `cluster.fw` (SSH and web UI from the LAN, port 9100 only from the homeserver, ping) and `100.fw` (the AI sandbox's isolation from the host and the LAN). After a change it checks that `pve-firewall compile` reports no errors. Edit the files here, not in the web UI, or the next run puts them back. |
 | `notifications` | Proxmox notifications (`/etc/pve/notifications.cfg` and its private part), kept exactly as in `roles/notifications/files/`: everything goes to the SMTP target `homeserver-relay` (mail-relay on the homeserver, port 2525, then Telegram). |
 | `smartd` | `/etc/smartd.conf`: watch every disk and mail root, a short self-test every Wednesday and a long one on the first Saturday of the month, both at 11:00, clear of the backup window. The file is checked with `smartd -q showtests` before it's replaced. |
 | `node_exporter` | node_exporter with the smartmon and nvme collectors, plus textfile scripts for ZFS space and SMART self-test results. Alloy on the homeserver scrapes it as job `proxmox_node`. |
+| `sandbox_vm` | The AI sandbox VM's (100) settings: CPU, memory, disk controller, boot order, agent, autostart and `net0` with its MAC and `firewall=1`. Without `firewall=1`, `100.fw` is ignored. Only options that differ are set. A missing VM is created empty, with a new 120G disk: install Ubuntu Server, run ai-sandbox-playbook, then restore `/home/me` (see "Sandbox backup"). |
 | `zfs` | ZFS properties from `zfs_properties`, such as zstd compression on the AI sandbox's zvol |
 | `pbs` | The PBS VM (103). If it's missing, installs it unattended from the official ISO, then configures it through the guest agent: pool and datasets, certificate, datastores `local` and `s3-offsite`, prune, sync and verify jobs, notifications, and the token for the host. Also keeps the host's `pbs-local` storage and its encryption key. See "PBS" below. |
 | `backup_job` | The nightly backup job to PBS (01:00, storage `pbs-local`). It backs up every VM except 103 (PBS itself) and 100 (the AI sandbox, which `sandbox_backup` covers). Only the options in `backup_job_options` are checked; a missing job is created. Change the job here, not in the web UI, or the next run puts it back. |
 | `sandbox_backup` | restic, `/etc/restic`, the `rpool/restic` dataset for the local repository, the `sandbox-backup` script, its systemd services and timers, and a failure mail |
 
-Not managed here: creating VMs other than PBS. They are restored from PBS, or for the AI sandbox rebuilt with ai-sandbox-playbook.
+Not managed here: VMs 101 and 102. Their configs come back with a restore from PBS. Settings the Proxmox installer sets (network, hostname, timezone) are also left to the installer.
 
 ## PBS
 

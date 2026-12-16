@@ -1,0 +1,11 @@
+---
+- name: Reload sshd
+  ansible.builtin.systemd_service:
+    name: ssh
+    state: reloaded
+
+- name: Tell about the new token
+  ansible.builtin.debug:
+    msg: >-
+      Created token root@pam!{{ host_readonly_token }}. Its secret is in
+      /root/{{ host_readonly_token }}-token.secret on the host: copy it where it's needed, then delete the file.

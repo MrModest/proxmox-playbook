@@ -1,0 +1,72 @@
+---
+- name: Read root's authorized keys
+  ansible.builtin.slurp:
+    src: /etc/pve/priv/authorized_keys
+  register: host_keys_current
+
+# /etc/pve is a cluster filesystem, so append in place rather than with lineinfile.
+- name: Add missing authorized keys
+  ansible.builtin.shell: cat >> /etc/pve/priv/authorized_keys
+  args:
+    stdin: "{{ item }}"
+  loop: "{{ host_authorized_keys }}"
+  loop_control:
+    label: "{{ item.split()[-1] }}"
+  when: item not in (host_keys_current.content | b64decode).splitlines()
+  changed_when: true
+
+# Turning off password login without a working key would lock us out.
+- name: Check that every key is in place before changing sshd
+  ansible.builtin.command: grep -qxF -- "{{ item }}" /root/.ssh/authorized_keys
+  loop: "{{ host_authorized_keys }}"
+  loop_control:
+    label: "{{ item.split()[-1] }}"
+  changed_when: false
+
+- name: SSH with keys only
+  ansible.builtin.copy:
+    src: sshd-key-only.conf
+    dest: "{{ host_sshd_dropin }}"
+    mode: "0644"
+    validate: sshd -t -f %s
+  notify: Reload sshd
+
+- name: APT repositories
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /etc/apt/sources.list.d/{{ item }}
+    mode: "0644"
+  loop: "{{ host_apt_sources }}"
+
+- name: Read root's API tokens
+  ansible.builtin.command: pveum user token list root@pam --output-format json
+  register: host_tokens
+  changed_when: false
+
+# The secret is shown only once, so a new token's secret goes to a root-only file.
+- name: Create the read-only token
+  ansible.builtin.shell: >-
+    set -o pipefail && umask 077 &&
+    pveum user token add root@pam {{ host_readonly_token }} --privsep 1 --output-format json
+    | python3 -c 'import json, sys; print(json.load(sys.stdin)["value"])' > /root/{{ host_readonly_token }}-token.secret
+  when: host_readonly_token not in (host_tokens.stdout | from_json | map(attribute='tokenid'))
+  args:
+    executable: /bin/bash
+  changed_when: true
+  notify: Tell about the new token
+
+- name: Read the ACL
+  ansible.builtin.command: pveum acl list --output-format json
+  register: host_acl
+  changed_when: false
+
+- name: Give the read-only token its role on /
+  ansible.builtin.command:
+    argv: [pveum, acl, modify, /, --tokens, "root@pam!{{ host_readonly_token }}", --roles, "{{ host_readonly_role }}"]
+  vars:
+    wanted: {path: /, type: token, ugid: "root@pam!{{ host_readonly_token }}", roleid: "{{ host_readonly_role }}"}
+  when: >-
+    host_acl.stdout | from_json
+    | selectattr('path', '==', '/') | selectattr('ugid', '==', wanted.ugid)
+    | selectattr('roleid', '==', wanted.roleid) | list | length == 0
+  changed_when: true

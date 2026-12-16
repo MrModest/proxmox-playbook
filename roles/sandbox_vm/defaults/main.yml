@@ -1,0 +1,25 @@
+---
+# The AI sandbox VM (ai-sandbox-playbook runs inside it). PBS doesn't back it up,
+# so its settings live here. A missing VM is created empty: install Ubuntu Server
+# on it, then run ai-sandbox-playbook and restore /home/me from restic.
+sandbox_vm_id: 100
+
+# Kept on every run; only options that differ are set.
+# net0 must keep firewall=1, or 100.fw is silently ignored and the VM reaches the LAN.
+sandbox_vm_options:
+  name: AI-Sandbox
+  ostype: l26
+  sockets: 1
+  cores: 6
+  cpu: host
+  numa: 0
+  memory: 40960
+  scsihw: virtio-scsi-single
+  boot: order=scsi0;net0
+  agent: enabled=1
+  onboot: 1
+  # Same MAC, so the router hands out 192.168.178.58 again.
+  net0: virtio=BC:24:11:9B:C4:D1,bridge=vmbr0,firewall=1,queues=6
+
+# Only used when the VM is created.
+sandbox_vm_disk: local-zfs:120,discard=on,iothread=1,ssd=1

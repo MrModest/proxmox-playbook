@@ -1,0 +1,19 @@
+---
+# Public keys allowed to SSH in as root. Added to /etc/pve/priv/authorized_keys
+# (root's authorized_keys links there); keys not listed are left alone, such as
+# the node's own key that Proxmox adds.
+host_authorized_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHd5/XpuvdzZdq5egMbrx3ARloqdd6YT1mwg43r+4kK0 Mac13
+
+# SSH: keys only. Written only after the keys above are confirmed in place.
+host_sshd_dropin: /etc/ssh/sshd_config.d/00-key-only.conf
+
+# APT: no-subscription repository on, the enterprise ones off.
+host_apt_sources:
+  - proxmox.sources
+  - pve-enterprise.sources
+  - ceph.sources
+
+# API token for read-only troubleshooting (agents use it instead of SSH).
+host_readonly_token: read-only
+host_readonly_role: PVEAuditor

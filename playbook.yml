@@ -10,6 +10,11 @@
       tags: [always]
 
   tasks:
+    - name: SSH, APT repositories and the read-only API token
+      ansible.builtin.import_role:
+        name: host
+      tags: [host]
+
     - name: Proxmox firewall rules
       ansible.builtin.import_role:
         name: firewall
@@ -29,6 +34,11 @@
       ansible.builtin.import_role:
         name: node_exporter
       tags: [node_exporter]
+
+    - name: AI sandbox VM settings
+      ansible.builtin.import_role:
+        name: sandbox_vm
+      tags: [sandbox_vm]
 
     - name: ZFS dataset properties
       ansible.builtin.import_role:
