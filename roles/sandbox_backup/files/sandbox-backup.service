@@ -1,0 +1,11 @@
+[Unit]
+Description=Back up the AI sandbox home folder with restic
+Wants=network-online.target
+After=network-online.target
+OnFailure=notify-failure@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/sandbox-backup backup
+Nice=19
+IOSchedulingClass=idle

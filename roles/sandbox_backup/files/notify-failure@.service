@@ -1,0 +1,7 @@
+[Unit]
+Description=Mail root that %i failed
+
+[Service]
+Type=oneshot
+# Root mail goes through proxmox-mail-forward to the notification system.
+ExecStart=/bin/sh -c 'systemctl status --no-pager --full -n 40 "%i" | mail -s "hp-elitedesk: %i failed" root'

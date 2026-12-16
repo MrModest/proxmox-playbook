@@ -1,0 +1,10 @@
+[Unit]
+Description=Run sandbox-backup.service on a schedule
+
+[Timer]
+OnCalendar={{ sandbox_backup_schedule }}
+RandomizedDelaySec=5m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

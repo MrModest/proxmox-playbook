@@ -1,0 +1,6 @@
+---
+proxmox:
+  hosts:
+    hp-elitedesk:
+      ansible_host: 192.168.178.115
+      ansible_user: root

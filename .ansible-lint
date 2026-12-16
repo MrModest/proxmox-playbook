@@ -1,0 +1,4 @@
+---
+exclude_paths:
+  - .sops.yaml
+  - vars/vault.sops.yml

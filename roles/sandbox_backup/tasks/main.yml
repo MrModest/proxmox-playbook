@@ -1,0 +1,121 @@
+---
+- name: Check that the backup secrets are filled in
+  ansible.builtin.assert:
+    that:
+      - sandbox_backup_password | length >= 20
+      - sandbox_backup_repository is not search('TODO')
+      - sandbox_backup_s3_key_id != 'TODO'
+      - sandbox_backup_s3_key != 'TODO'
+    fail_msg: Fill in v_sandbox_backup in vars/vault.sops.yml (see README).
+    quiet: true
+
+- name: Download restic {{ sandbox_backup_restic_version }}
+  ansible.builtin.get_url:
+    url: "https://github.com/restic/restic/releases/download/v{{ sandbox_backup_restic_version }}/restic_{{ sandbox_backup_restic_version }}_linux_amd64.bz2"
+    checksum: "sha256:{{ sandbox_backup_restic_sha256 }}"
+    dest: "/var/cache/restic_{{ sandbox_backup_restic_version }}_linux_amd64.bz2"
+    mode: "0644"
+
+- name: Unpack restic {{ sandbox_backup_restic_version }}
+  ansible.builtin.shell:
+    cmd: >-
+      bunzip2 -c /var/cache/restic_{{ sandbox_backup_restic_version }}_linux_amd64.bz2
+      > /usr/local/lib/restic-{{ sandbox_backup_restic_version }}.tmp
+      && chmod 0755 /usr/local/lib/restic-{{ sandbox_backup_restic_version }}.tmp
+      && mv /usr/local/lib/restic-{{ sandbox_backup_restic_version }}.tmp /usr/local/lib/restic-{{ sandbox_backup_restic_version }}
+    creates: /usr/local/lib/restic-{{ sandbox_backup_restic_version }}
+
+- name: Link restic into PATH
+  ansible.builtin.file:
+    src: /usr/local/lib/restic-{{ sandbox_backup_restic_version }}
+    dest: /usr/local/bin/restic
+    state: link
+
+- name: Create restic config and cache folders
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0700"
+  loop: [/etc/restic, /var/cache/restic]
+
+- name: Write the repository password
+  ansible.builtin.copy:
+    content: "{{ sandbox_backup_password }}\n"
+    dest: /etc/restic/password
+    mode: "0600"
+  no_log: true
+
+- name: Write the repository location and B2 key
+  ansible.builtin.template:
+    src: env.j2
+    dest: /etc/restic/env
+    mode: "0600"
+  no_log: true
+
+- name: Write the backup settings and excludes
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: /etc/restic/{{ item }}
+    mode: "0644"
+  loop: [sandbox-backup.conf, sandbox-excludes]
+
+- name: Install the backup script
+  ansible.builtin.copy:
+    src: sandbox-backup
+    dest: /usr/local/sbin/sandbox-backup
+    mode: "0755"
+
+- name: Install the systemd units
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /etc/systemd/system/{{ item }}
+    mode: "0644"
+  loop: [sandbox-backup.service, sandbox-backup-maintenance.service, notify-failure@.service]
+  notify: Reload systemd
+
+- name: Install the systemd timers
+  ansible.builtin.template:
+    src: "{{ item }}.timer.j2"
+    dest: /etc/systemd/system/{{ item }}.timer
+    mode: "0644"
+  loop: [sandbox-backup, sandbox-backup-maintenance]
+  notify: Reload systemd
+
+- name: Read whether the zvol shows snapshots as devices
+  ansible.builtin.command: zfs get -H -o value snapdev {{ sandbox_backup_zvol }}
+  register: sandbox_backup_snapdev
+  changed_when: false
+
+- name: Show zvol snapshots as devices so the script can mount them
+  ansible.builtin.command: zfs set snapdev=visible {{ sandbox_backup_zvol }}
+  when: sandbox_backup_snapdev.stdout != 'visible'
+  changed_when: true
+
+- name: Check whether the restic repository exists
+  ansible.builtin.command: restic cat config
+  environment: &restic_env
+    RESTIC_REPOSITORY: "{{ sandbox_backup_repository }}"
+    RESTIC_PASSWORD_FILE: /etc/restic/password
+    RESTIC_CACHE_DIR: /var/cache/restic
+    AWS_ACCESS_KEY_ID: "{{ sandbox_backup_s3_key_id }}"
+    AWS_SECRET_ACCESS_KEY: "{{ sandbox_backup_s3_key }}"
+  register: sandbox_backup_repo
+  changed_when: false
+  # 10 means the repository does not exist yet.
+  failed_when: sandbox_backup_repo.rc not in [0, 10]
+
+- name: Create the restic repository
+  ansible.builtin.command: restic init
+  environment: *restic_env
+  when: sandbox_backup_repo.rc == 10
+  changed_when: true
+
+- name: Apply systemd changes before starting the timers
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable the backup timers
+  ansible.builtin.systemd_service:
+    name: "{{ item }}.timer"
+    enabled: "{{ sandbox_backup_timers_enabled | bool }}"
+    state: "{{ 'started' if sandbox_backup_timers_enabled | bool else 'stopped' }}"
+  loop: [sandbox-backup, sandbox-backup-maintenance]

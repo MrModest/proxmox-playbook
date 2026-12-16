@@ -1,0 +1,16 @@
+---
+- name: Configure the Proxmox host
+  hosts: proxmox
+  pre_tasks:
+    - name: Load secrets
+      community.sops.load_vars:
+        file: "{{ playbook_dir }}/vars/vault.sops.yml"
+        return_method: vars-only
+      no_log: true
+      tags: [always]
+
+  tasks:
+    - name: Restic backup of the AI sandbox
+      ansible.builtin.import_role:
+        name: sandbox_backup
+      tags: [sandbox_backup]

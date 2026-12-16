@@ -1,0 +1,5 @@
+---
+collections:
+  - name: community.general
+  - name: community.sops
+    version: '>=2.3.0'
