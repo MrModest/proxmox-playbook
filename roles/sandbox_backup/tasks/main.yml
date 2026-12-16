@@ -3,11 +3,11 @@
   ansible.builtin.assert:
     that:
       - sandbox_backup_password | length >= 20
-      - sandbox_backup_repository is not search('TODO')
-      - sandbox_backup_s3_key_id != 'TODO'
+      - v_sandbox_backup.b2.bucket != 'TODO'
+      - v_sandbox_backup.b2.key_id != 'TODO'
       # An unquoted all-digit key ID turns into a number in YAML.
-      - sandbox_backup_s3_key_id is string
-      - sandbox_backup_s3_key != 'TODO'
+      - v_sandbox_backup.b2.key_id is string
+      - v_sandbox_backup.b2.key != 'TODO'
     fail_msg: Fill in v_sandbox_backup in vars/vault.sops.yml (see README).
     quiet: true
 
@@ -38,7 +38,24 @@
     path: "{{ item }}"
     state: directory
     mode: "0700"
-  loop: [/etc/restic, /var/cache/restic]
+  loop: [/etc/restic, /etc/restic/repos, /var/cache/restic]
+
+# restic compresses and encrypts its packs, so ZFS compression would only cost CPU.
+- name: Create the dataset for the local repository
+  community.general.zfs:
+    name: "{{ sandbox_backup_local_dataset }}"
+    state: present
+    extra_zfs_properties:
+      mountpoint: "{{ sandbox_backup_local_path }}"
+      compression: "off"
+      recordsize: 1M
+      atime: "off"
+
+- name: Restrict the local repository folder to root
+  ansible.builtin.file:
+    path: "{{ sandbox_backup_local_path }}"
+    state: directory
+    mode: "0700"
 
 - name: Write the repository password
   ansible.builtin.copy:
@@ -47,12 +64,25 @@
     mode: "0600"
   no_log: true
 
-- name: Write the repository location and B2 key
+- name: Write one env file per repository
   ansible.builtin.template:
-    src: env.j2
-    dest: /etc/restic/env
+    src: repo.env.j2
+    dest: /etc/restic/repos/{{ item.name }}.env
     mode: "0600"
+  loop: "{{ sandbox_backup_repos }}"
+  loop_control:
+    label: "{{ item.name }}"
   no_log: true
+
+- name: Remove files from the single-repository setup
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/restic/env
+    # Metrics without a repo label would keep old timestamps alive in Prometheus.
+    - /var/lib/prometheus/node-exporter/sandbox_backup.prom
+    - /var/lib/prometheus/node-exporter/sandbox_backup_check.prom
 
 - name: Write the backup settings and excludes
   ansible.builtin.template:
@@ -93,23 +123,24 @@
   when: sandbox_backup_snapdev.stdout != 'visible'
   changed_when: true
 
-- name: Check whether the restic repository exists
-  ansible.builtin.command: restic cat config
-  environment: &restic_env
-    RESTIC_REPOSITORY: "{{ sandbox_backup_repository }}"
-    RESTIC_PASSWORD_FILE: /etc/restic/password
-    RESTIC_CACHE_DIR: /var/cache/restic
-    AWS_ACCESS_KEY_ID: "{{ sandbox_backup_s3_key_id }}"
-    AWS_SECRET_ACCESS_KEY: "{{ sandbox_backup_s3_key }}"
-  register: sandbox_backup_repo
+- name: Check whether the restic repositories exist
+  ansible.builtin.shell:
+    cmd: set -a; . /etc/restic/repos/{{ item.name }}.env; restic cat config >/dev/null
+  loop: "{{ sandbox_backup_repos }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: sandbox_backup_repo_check
   changed_when: false
   # 10 means the repository does not exist yet.
-  failed_when: sandbox_backup_repo.rc not in [0, 10]
+  failed_when: sandbox_backup_repo_check.rc not in [0, 10]
 
-- name: Create the restic repository
-  ansible.builtin.command: restic init
-  environment: *restic_env
-  when: sandbox_backup_repo.rc == 10
+- name: Create missing restic repositories
+  ansible.builtin.shell:
+    cmd: set -a; . /etc/restic/repos/{{ item.item.name }}.env; restic init
+  loop: "{{ sandbox_backup_repo_check.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when: item.rc == 10
   changed_when: true
 
 - name: Apply systemd changes before starting the timers

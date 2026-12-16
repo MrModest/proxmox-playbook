@@ -11,17 +11,27 @@ sandbox_backup_lv: ubuntu-lv
 sandbox_backup_mount: /mnt/sandbox
 sandbox_backup_home: "{{ sandbox_backup_mount }}/home/me"
 
-# Secrets come from vars/vault.sops.yml.
-sandbox_backup_repository: "s3:s3.eu-central-003.backblazeb2.com/{{ v_sandbox_backup.b2.bucket }}/sandbox"
 sandbox_backup_password: "{{ v_sandbox_backup.repo_password }}"
-sandbox_backup_s3_key_id: "{{ v_sandbox_backup.b2.key_id }}"
-sandbox_backup_s3_key: "{{ v_sandbox_backup.b2.key }}"
+
+# Each run backs up to every repository in this list, in order.
+# The local one makes restores fast while the host is fine; B2 is the offsite copy.
+sandbox_backup_local_dataset: rpool/restic
+sandbox_backup_local_path: /var/lib/restic
+sandbox_backup_repos:
+  - name: local
+    repository: "{{ sandbox_backup_local_path }}/sandbox"
+    check_subset: 20%
+  - name: b2
+    repository: "s3:s3.eu-central-003.backblazeb2.com/{{ v_sandbox_backup.b2.bucket }}/sandbox"
+    check_subset: 5%
+    env:
+      AWS_ACCESS_KEY_ID: "{{ v_sandbox_backup.b2.key_id }}"
+      AWS_SECRET_ACCESS_KEY: "{{ v_sandbox_backup.b2.key }}"
 
 sandbox_backup_schedule: "*-*-* 00/2:15:00"
 sandbox_backup_maintenance_schedule: "Sun *-*-* 04:30:00"
 sandbox_backup_timers_enabled: true
 sandbox_backup_forget: --keep-hourly 24 --keep-daily 14 --keep-weekly 8 --keep-monthly 12
-sandbox_backup_check_subset: 5%
 
 # Paths are as the host sees them; a pattern without a slash matches that name anywhere.
 sandbox_backup_excludes:
