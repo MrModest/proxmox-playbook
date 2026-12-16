@@ -5,6 +5,8 @@
       - sandbox_backup_password | length >= 20
       - sandbox_backup_repository is not search('TODO')
       - sandbox_backup_s3_key_id != 'TODO'
+      # An unquoted all-digit key ID turns into a number in YAML.
+      - sandbox_backup_s3_key_id is string
       - sandbox_backup_s3_key != 'TODO'
     fail_msg: Fill in v_sandbox_backup in vars/vault.sops.yml (see README).
     quiet: true
