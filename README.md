@@ -132,4 +132,4 @@ ssh root@192.168.178.115 'set -a; . /etc/restic/repos/local.env; set +a; restic 
   | ssh me@192.168.178.58 'mkdir -p ~/restore/goaliath && tar -x -C ~/restore/goaliath'
 ```
 
-For a whole lost VM, restore it from PBS first, then restore newer files from restic.
+PBS has no copy of the AI sandbox. If the whole VM is lost, run `--tags sandbox_vm` to create it again (empty, same MAC), install Ubuntu Server with the default LVM layout and the user `me`, run ai-sandbox-playbook, then restore `/home/me` as above. If the host's SSD is gone too, use `b2`: the `local` repository was on that SSD. Until `/home/me` is back, keep the timers off (`-e sandbox_backup_timers_enabled=false`), so an empty home doesn't get backed up.
