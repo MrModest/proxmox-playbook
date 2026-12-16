@@ -24,9 +24,10 @@ Run one role with its tag: `node_exporter`, `zfs` or `sandbox_backup`.
 |---|---|
 | `node_exporter` | node_exporter with the smartmon and nvme collectors, plus textfile scripts for ZFS space and SMART self-test results. Alloy on the homeserver scrapes it as job `proxmox_node`. |
 | `zfs` | ZFS properties from `zfs_properties`, such as zstd compression on the AI sandbox's zvol |
+| `backup_job` | The nightly backup job to PBS (01:00, storage `pbs-local`). It backs up every VM except 103 (PBS itself) and 100 (the AI sandbox, which `sandbox_backup` covers). Only the options in `backup_job_options` are checked; a missing job is created. Change the job here, not in the web UI, or the next run puts it back. |
 | `sandbox_backup` | restic, `/etc/restic`, the `rpool/restic` dataset for the local repository, the `sandbox-backup` script, its systemd services and timers, and a failure mail |
 
-Not managed here yet: the firewall rule that lets only the homeserver (`192.168.178.34`) reach port 9100, in `/etc/pve/firewall/cluster.fw`, and the `smartd` self-test schedule in `/etc/smartd.conf`.
+Not managed here yet: VM creation, the PBS storage `pbs-local`, the firewall rule that lets only the homeserver (`192.168.178.34`) reach port 9100, in `/etc/pve/firewall/cluster.fw`, and the `smartd` self-test schedule in `/etc/smartd.conf`.
 
 ## Sandbox backup
 

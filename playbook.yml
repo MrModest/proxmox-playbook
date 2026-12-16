@@ -20,6 +20,11 @@
         name: zfs
       tags: [zfs]
 
+    - name: Nightly PBS backup job
+      ansible.builtin.import_role:
+        name: backup_job
+      tags: [backup_job]
+
     - name: Restic backup of the AI sandbox
       ansible.builtin.import_role:
         name: sandbox_backup

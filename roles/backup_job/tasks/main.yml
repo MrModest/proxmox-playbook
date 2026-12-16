@@ -1,0 +1,29 @@
+---
+- name: Read the backup job
+  ansible.builtin.command: pvesh get /cluster/backup/{{ backup_job_id }} --output-format json
+  register: backup_job_current
+  changed_when: false
+  failed_when: false
+
+- name: Find options that differ
+  vars:
+    current: "{{ backup_job_current.stdout | from_json if backup_job_current.rc == 0 else {} }}"
+  ansible.builtin.set_fact:
+    backup_job_diff: >-
+      {{ backup_job_diff | default([])
+         + ['--' ~ item.key, item.value | string] }}
+  loop: "{{ backup_job_options | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  when: (current[item.key] | default('') | string) != (item.value | string)
+
+- name: Create or update the backup job
+  ansible.builtin.command:
+    argv: "{{ base + backup_job_diff }}"
+  vars:
+    base: >-
+      {{ ['pvesh', 'set', '/cluster/backup/' ~ backup_job_id]
+         if backup_job_current.rc == 0
+         else ['pvesh', 'create', '/cluster/backup', '--id', backup_job_id, '--type', 'vzdump'] }}
+  when: backup_job_diff | default([]) | length > 0
+  changed_when: true

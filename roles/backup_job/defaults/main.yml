@@ -1,0 +1,15 @@
+---
+# Nightly backup job to PBS (Datacenter -> Backup). Only the listed options
+# are checked; anything else on the job is left alone.
+backup_job_id: beda8ad5-08d0-409b-b3fc-74d3fcb775e2
+backup_job_options:
+  schedule: "01:00"
+  storage: pbs-local
+  mode: snapshot
+  all: 1
+  # 100: the AI sandbox, backed up by restic instead (role sandbox_backup).
+  # 103: PBS itself.
+  exclude: "100,103"
+  notes-template: !unsafe "{{guestname}}"  # noqa: jinja[spacing]
+  comment: Managed by MrModest/proxmox-playbook, role backup_job
+  enabled: 1
