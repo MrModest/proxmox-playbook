@@ -1,0 +1,6 @@
+user: root@pam
+	email root@localhost
+
+user: {{ pbs_token.split('!')[0] }}
+
+token: {{ pbs_token }}

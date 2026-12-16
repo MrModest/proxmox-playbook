@@ -1,0 +1,33 @@
+#!/bin/bash
+# Runs once on the first boot of the installed PBS. Ends by starting the
+# guest agent, which is how the host knows setup can continue.
+set -eux
+systemctl disable --now ssh.socket ssh.service || true
+rm -f /root/.ssh/authorized_keys
+
+base64 -d > /etc/apt/sources.list.d/pbs-enterprise.sources <<'B64'
+{{ lookup('template', 'etc/pbs-enterprise.sources') | b64encode }}
+B64
+base64 -d > /etc/apt/sources.list.d/proxmox.sources <<'B64'
+{{ lookup('template', 'etc/proxmox.sources') | b64encode }}
+B64
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get -y full-upgrade
+apt-get -y install qemu-guest-agent isc-dhcp-client
+
+# The installer writes the DHCP lease as a static address; keep using DHCP.
+nic=$(ip -o route show default | awk '{print $5; exit}')
+cat > /etc/network/interfaces <<IFACES
+auto lo
+iface lo inet loopback
+
+auto $nic
+iface $nic inet dhcp
+
+source /etc/network/interfaces.d/*
+IFACES
+ifreload -a
+
+systemctl enable --now qemu-guest-agent

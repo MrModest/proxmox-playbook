@@ -1,0 +1,15 @@
+prune: local
+	keep-daily 7
+	keep-monthly 6
+	keep-weekly 4
+	schedule 03:30
+	store local
+{% if pbs_s3_enabled %}
+
+prune: s3-offsite
+	keep-daily 7
+	keep-monthly 6
+	keep-weekly 4
+	schedule 03:45
+	store s3-offsite
+{% endif %}

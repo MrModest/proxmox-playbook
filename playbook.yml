@@ -20,6 +20,11 @@
         name: zfs
       tags: [zfs]
 
+    - name: Proxmox Backup Server VM
+      ansible.builtin.import_role:
+        name: pbs
+      tags: [pbs]
+
     - name: Nightly PBS backup job
       ansible.builtin.import_role:
         name: backup_job

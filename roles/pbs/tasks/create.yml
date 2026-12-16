@@ -1,0 +1,108 @@
+---
+- name: Check that a root password is set
+  ansible.builtin.assert:
+    that: pbs_root_password | length >= 12 and pbs_root_password != 'TODO'
+    fail_msg: Put the PBS root password into v_pbs.root_password in the vault.
+    quiet: true
+
+- name: Make sure no other VM uses the backup HDD
+  ansible.builtin.command: grep -l -- {{ pbs_hdd | basename }} /etc/pve/qemu-server/ -r
+  register: pbs_hdd_users
+  changed_when: false
+  failed_when: pbs_hdd_users.rc == 0
+  when: pbs_hdd | length > 0
+
+- name: Install the auto-install assistant
+  ansible.builtin.apt:
+    name: [proxmox-auto-install-assistant, xorriso]
+    install_recommends: false
+
+- name: Download the PBS ISO
+  ansible.builtin.get_url:
+    url: https://enterprise.proxmox.com/iso/{{ pbs_iso }}
+    dest: /var/lib/vz/template/iso/{{ pbs_iso }}
+    checksum: sha256:{{ pbs_iso_sha256 }}
+    mode: "0644"
+
+- name: Hash the root password
+  ansible.builtin.command:
+    cmd: openssl passwd -6 -stdin
+    stdin: "{{ pbs_root_password }}"
+  register: pbs_root_hash_cmd
+  changed_when: false
+  no_log: true
+
+- name: Create a folder for the install files
+  ansible.builtin.tempfile:
+    state: directory
+    suffix: pbs-install
+  register: pbs_install_dir
+
+- name: Install, and always remove the install files
+  block:
+    - name: Write the answer file and first-boot script
+      vars:
+        pbs_root_hash: "{{ pbs_root_hash_cmd.stdout }}"
+      ansible.builtin.template:
+        src: "{{ item }}.j2"
+        dest: "{{ pbs_install_dir.path }}/{{ item }}"
+        mode: "0600"
+      loop: [answer.toml, first-boot.sh]
+      no_log: true
+
+    - name: Build the unattended install ISO
+      ansible.builtin.command: >-
+        proxmox-auto-install-assistant prepare-iso /var/lib/vz/template/iso/{{ pbs_iso }}
+        --fetch-from iso
+        --answer-file {{ pbs_install_dir.path }}/answer.toml
+        --on-first-boot {{ pbs_install_dir.path }}/first-boot.sh
+        --output /var/lib/vz/template/iso/pbs-{{ pbs_vmid }}-auto.iso
+      changed_when: true
+
+    - name: Create the VM with only its OS disk
+      ansible.builtin.command: >-
+        qm create {{ pbs_vmid }} --name {{ pbs_name }} --ostype l26 --machine q35 --bios seabios
+        --cpu host --sockets 1 --cores {{ pbs_cores }} --memory {{ pbs_memory }} --balloon 0
+        --agent enabled=1 --onboot 1 --startup order=1 --scsihw virtio-scsi-single
+        --scsi0 local-zfs:{{ pbs_os_disk_gb }},iothread=1,discard=on,ssd=1
+        --net0 virtio{{ '=' ~ pbs_mac if pbs_mac }},bridge=vmbr0,firewall=1
+        --ide2 local:iso/pbs-{{ pbs_vmid }}-auto.iso,media=cdrom --boot order=ide2;scsi0
+      changed_when: true
+
+    - name: Start the installer
+      ansible.builtin.command: qm start {{ pbs_vmid }}
+      changed_when: true
+
+    - name: Wait for the installer to power off
+      ansible.builtin.command: qm status {{ pbs_vmid }}
+      register: pbs_install_status
+      until: pbs_install_status.stdout is search('stopped')
+      retries: 60
+      delay: 20
+      changed_when: false
+
+    - name: Remove the installer ISO, attach the data disk and boot from the OS disk
+      ansible.builtin.command: >-
+        qm set {{ pbs_vmid }} --ide2 none,media=cdrom --boot order=scsi0
+        --scsi1 {{ pbs_hdd if pbs_hdd else pbs_data_disk }},backup=0,iothread=1
+      changed_when: true
+
+    - name: Boot PBS
+      ansible.builtin.command: qm start {{ pbs_vmid }}
+      changed_when: true
+
+    - name: Wait for the first-boot script to start the guest agent
+      ansible.builtin.command: qm agent {{ pbs_vmid }} ping
+      register: pbs_agent
+      until: pbs_agent.rc == 0
+      retries: 90
+      delay: 20
+      changed_when: false
+  always:
+    - name: Remove the install files
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ pbs_install_dir.path }}"
+        - /var/lib/vz/template/iso/pbs-{{ pbs_vmid }}-auto.iso

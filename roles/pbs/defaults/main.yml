@@ -1,0 +1,49 @@
+---
+# Proxmox Backup Server as a VM on this host. If the VM is missing, the role
+# installs it unattended from the official ISO; then it configures PBS through
+# the guest agent (PBS has no SSH) and points the host's `pbs-local` storage at it.
+
+pbs_vmid: 103
+pbs_name: PBS
+pbs_fqdn: pbs.fritz.box
+# Fixed MAC, so the router's DHCP reservation keeps handing out .117.
+pbs_mac: BC:24:11:1D:71:3B
+pbs_cores: 2
+pbs_memory: 4096
+pbs_os_disk_gb: 32
+
+# The backup HDD, passed through whole. Attached only after the install,
+# so the installer can't pick it. Set pbs_data_disk instead to test with a
+# virtual disk (e.g. "local-zfs:8"); exactly one of the two must be set.
+pbs_hdd: /dev/disk/by-id/ata-WDC_WD10EFRX-68FYTN0_WD-WCC4J4LPK2ER
+pbs_data_disk: ""
+# Create the `backup` pool when it can't be imported. Off by default: on the
+# real HDD a missing pool means something is wrong, not that it's new.
+pbs_pool_create: false
+
+pbs_iso: proxmox-backup-server_4.2-1.iso
+pbs_iso_sha256: 2fb299deac3929253712c9c3dfc9237edbe70af83c8848467616b771a1d5453e
+pbs_timezone: Europe/Berlin
+pbs_keyboard: de
+pbs_country: de
+
+pbs_arc_max_bytes: 1073741824
+pbs_datasets:
+  - name: backup/local
+    props: {quota: 650G}
+  - name: backup/s3-cache
+    props: {quota: 128G, reservation: 128G}
+
+pbs_s3_enabled: true
+pbs_s3_bucket: pbs-elitedesk-2026-12-15t18-50-00z
+pbs_s3_region: eu-central-003
+
+# The host's storage for PBS. Off when testing with a throwaway VM.
+pbs_host_storage: true
+pbs_storage: pbs-local
+pbs_ip: 192.168.178.117
+# SHA-256 of the certificate kept in the vault (v_pbs.proxy_pem).
+pbs_fingerprint: "3f:e0:8e:56:9b:56:6e:9d:b9:d5:8d:bf:8f:4b:19:29:97:fa:ce:65:15:7c:9c:1b:e1:e8:bb:e4:fa:40:00:52"
+pbs_token: pve@pbs!pve-host
+
+pbs_root_password: "{{ v_pbs.root_password }}"

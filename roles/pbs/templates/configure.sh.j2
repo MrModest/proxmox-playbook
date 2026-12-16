@@ -1,0 +1,120 @@
+#!/bin/bash
+# Brings PBS to the state in this role. Runs inside the VM through the guest
+# agent. Prints "CHANGED: <what>" for every change; a new API token secret is
+# printed as "TOKEN_SECRET=<secret>" for the host to store.
+set -euo pipefail
+changed() { echo "CHANGED: $*"; }
+reload_proxy=0
+
+# put <path> <owner:group> <mode> <base64 content>
+put() {
+  local tmp; tmp=$(mktemp)
+  printf '%s' "$4" | base64 -d > "$tmp"
+  if ! cmp -s "$tmp" "$1"; then
+    install -o "${2%:*}" -g "${2#*:}" -m "$3" "$tmp" "$1"
+    changed "$1"
+    case "$1" in /etc/proxmox-backup/proxy.*) reload_proxy=1 ;; esac
+  elif [ "$(stat -c '%U:%G %a' "$1")" != "$2 $3" ]; then
+    chown "$2" "$1"; chmod "$3" "$1"
+    changed "$1 owner or mode"
+  fi
+  rm -f "$tmp"
+}
+
+# --- System -----------------------------------------------------------------
+if systemctl is-enabled -q ssh.socket 2>/dev/null || systemctl is-enabled -q ssh.service 2>/dev/null; then
+  systemctl disable --now ssh.socket ssh.service
+  changed "ssh disabled"
+fi
+if [ -e /root/.ssh/authorized_keys ]; then
+  rm -f /root/.ssh/authorized_keys
+  changed "root authorized_keys removed"
+fi
+put /etc/apt/sources.list.d/pbs-enterprise.sources root:root 644 '{{ lookup("template", "etc/pbs-enterprise.sources") | default("", true) | b64encode }}'
+put /etc/apt/sources.list.d/proxmox.sources root:root 644 '{{ lookup("template", "etc/proxmox.sources") | default("", true) | b64encode }}'
+put /root/.forward root:root 644 '{{ lookup("template", "etc/forward") | default("", true) | b64encode }}'
+put /etc/modprobe.d/zfs.conf root:root 644 '{{ lookup("template", "etc/zfs.conf.j2") | default("", true) | b64encode }}'
+if [ "$(cat /sys/module/zfs/parameters/zfs_arc_max)" != "{{ pbs_arc_max_bytes }}" ]; then
+  echo {{ pbs_arc_max_bytes }} > /sys/module/zfs/parameters/zfs_arc_max
+  update-initramfs -u -k all >/dev/null
+  changed "ARC limit"
+fi
+
+# --- Pool and datasets --------------------------------------------------------
+if ! zpool list backup >/dev/null 2>&1; then
+  if zpool import -f backup 2>/dev/null; then
+    changed "pool backup imported"
+{% if pbs_pool_create | bool %}
+  else
+    zpool create -o ashift=12 -O compression=lz4 -O recordsize=1M -O atime=on -O relatime=on \
+      backup /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1
+    changed "pool backup created"
+{% else %}
+  else
+    echo "Pool 'backup' is not imported and can't be imported. Not creating it (pbs_pool_create is off)." >&2
+    exit 1
+{% endif %}
+  fi
+fi
+{% for ds in pbs_datasets %}
+zfs list {{ ds.name }} >/dev/null 2>&1 || { zfs create {{ ds.name }}; changed "dataset {{ ds.name }}"; }
+{% for k, v in ds.props.items() %}
+if [ "$(zfs get -H -o value {{ k }} {{ ds.name }})" != "{{ v }}" ]; then
+  zfs set {{ k }}={{ v }} {{ ds.name }}; changed "{{ ds.name }} {{ k }}={{ v }}"
+fi
+{% endfor %}
+{% endfor %}
+
+# --- Certificate: kept in the vault, so the fingerprint never changes ---------
+put /etc/proxmox-backup/proxy.pem root:backup 640 '{{ (v_pbs.proxy_pem | trim + "\n") | default("", true) | b64encode }}'
+put /etc/proxmox-backup/proxy.key root:backup 640 '{{ (v_pbs.proxy_key | trim + "\n") | default("", true) | b64encode }}'
+if [ $reload_proxy = 1 ]; then systemctl reload proxmox-backup-proxy; fi
+
+# --- Datastores ---------------------------------------------------------------
+{% if pbs_s3_enabled %}
+put /etc/proxmox-backup/s3.cfg root:backup 640 '{{ lookup("template", "etc/s3.cfg.j2") | default("", true) | b64encode }}'
+{% endif %}
+has_store() { grep -q "^datastore: $1\$" /etc/proxmox-backup/datastore.cfg 2>/dev/null; }
+if ! has_store local; then
+  reuse=false; [ -d /backup/local/.chunks ] && reuse=true
+  proxmox-backup-manager datastore create local /backup/local --reuse-datastore $reuse >/dev/null
+  changed "datastore local (reused: $reuse)"
+fi
+{% if pbs_s3_enabled %}
+if ! has_store s3-offsite; then
+  # The bucket holds the datastore; take it over from the old PBS.
+  proxmox-backup-manager datastore create s3-offsite /backup/s3-cache \
+    --backend type=s3,client=backblaze-b2,bucket={{ pbs_s3_bucket }} \
+    --reuse-datastore true --overwrite-in-use true >/dev/null
+  changed "datastore s3-offsite"
+fi
+{% endif %}
+put /etc/proxmox-backup/datastore.cfg root:backup 640 '{{ lookup("template", "etc/datastore.cfg.j2") | default("", true) | b64encode }}'
+
+# --- Jobs and notifications ---------------------------------------------------
+put /etc/proxmox-backup/sync.cfg root:backup 640 '{{ lookup("template", "etc/sync.cfg.j2") | default("", true) | b64encode }}'
+put /etc/proxmox-backup/prune.cfg root:backup 640 '{{ lookup("template", "etc/prune.cfg.j2") | default("", true) | b64encode }}'
+put /etc/proxmox-backup/verification.cfg root:backup 640 '{{ lookup("template", "etc/verification.cfg") | default("", true) | b64encode }}'
+put /etc/proxmox-backup/notifications.cfg root:backup 640 '{{ lookup("template", "etc/notifications.cfg") | default("", true) | b64encode }}'
+put /etc/proxmox-backup/notifications-priv.cfg root:root 600 '{{ lookup("template", "etc/notifications-priv.cfg") | default("", true) | b64encode }}'
+
+# --- User and token for the Proxmox host ----------------------------------------
+user={{ pbs_token.split('!')[0] }}; token={{ pbs_token.split('!')[1] }}
+grep -q "^user: $user\$" /etc/proxmox-backup/user.cfg || {
+  proxmox-backup-manager user create "$user" >/dev/null; changed "user $user"; }
+if {{ 'true' if pbs_new_token | default(false) else 'false' }} || ! grep -q "\"$user!$token\"" /etc/proxmox-backup/token.shadow 2>/dev/null; then
+  if grep -q "^token: $user!$token\$" /etc/proxmox-backup/user.cfg; then
+    proxmox-backup-manager user delete-token "$user" "$token" >/dev/null
+  fi
+  # Prints "Result: {...}" with the secret in "value".
+  secret=$(proxmox-backup-manager user generate-token "$user" "$token" \
+    | python3 -c 'import json,sys; s=sys.stdin.read(); print(json.loads(s[s.index("{"):])["value"])')
+  echo "TOKEN_SECRET=$secret"
+  changed "token $user!$token"
+fi
+put /etc/proxmox-backup/user.cfg root:backup 640 '{{ lookup("template", "etc/user.cfg.j2") | default("", true) | b64encode }}'
+put /etc/proxmox-backup/acl.cfg root:backup 640 '{{ lookup("template", "etc/acl.cfg.j2") | default("", true) | b64encode }}'
+
+# The certificate in use must match the fingerprint the host pins.
+fp=$(openssl x509 -in /etc/proxmox-backup/proxy.pem -noout -fingerprint -sha256 | cut -d= -f2 | tr A-F a-f)
+[ "$fp" = "{{ pbs_fingerprint }}" ] || { echo "Certificate fingerprint $fp doesn't match pbs_fingerprint" >&2; exit 1; }

@@ -1,0 +1,62 @@
+---
+- name: Pick up a new token secret
+  ansible.builtin.set_fact:
+    pbs_token_secret: "{{ pbs_result['out-data'] | regex_search('TOKEN_SECRET=(\\S+)', '\\1') | first | default('') }}"
+  no_log: true
+
+- name: Add the PBS storage
+  ansible.builtin.command:
+    argv:
+      - pvesm
+      - add
+      - pbs
+      - "{{ pbs_storage }}"
+      - --server={{ pbs_ip }}
+      - --datastore=local
+      - --username={{ pbs_token }}
+      - --password={{ pbs_token_secret }}
+      - --fingerprint={{ pbs_fingerprint }}
+      - --encryption-key={{ v_pbs.encryption_key | trim }}
+      - --content=backup
+      - --prune-backups=keep-all=1
+  when: pbs_storage_state.stdout == 'missing'
+  changed_when: true
+  no_log: true
+
+- name: Read the storage settings
+  ansible.builtin.command: pvesh get /storage/{{ pbs_storage }} --output-format json
+  register: pbs_storage_cfg
+  changed_when: false
+
+- name: Keep the server and fingerprint
+  vars:
+    cfg: "{{ pbs_storage_cfg.stdout | from_json }}"
+  ansible.builtin.command: >-
+    pvesm set {{ pbs_storage }} --server {{ pbs_ip }} --fingerprint {{ pbs_fingerprint }}
+  when: cfg.server != pbs_ip or cfg.fingerprint | default('') | lower != pbs_fingerprint
+  changed_when: true
+
+- name: Store the new token secret
+  ansible.builtin.shell: cat > /etc/pve/priv/storage/{{ pbs_storage }}.pw
+  args:
+    stdin: "{{ pbs_token_secret }}"
+  when: pbs_token_secret | length > 0 and pbs_storage_state.stdout != 'missing'
+  changed_when: true
+  no_log: true
+
+- name: Compare the encryption key with the vault
+  ansible.builtin.command: sha256sum /etc/pve/priv/storage/{{ pbs_storage }}.enc
+  register: pbs_enc_sum
+  changed_when: false
+  failed_when: false
+
+# Different only after a host rebuild. The key itself never changes: backups
+# made with another key can't be read with this one.
+- name: Restore the encryption key from the vault
+  ansible.builtin.shell: cat > /etc/pve/priv/storage/{{ pbs_storage }}.enc
+  args:
+    stdin: "{{ v_pbs.encryption_key }}"
+    stdin_add_newline: false
+  when: pbs_enc_sum.stdout.split(' ')[0] != (v_pbs.encryption_key | hash('sha256'))
+  changed_when: true
+  no_log: true

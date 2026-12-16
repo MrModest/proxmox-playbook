@@ -1,0 +1,10 @@
+datastore: local
+	gc-schedule 04:00
+	path /backup/local
+{% if pbs_s3_enabled %}
+
+datastore: s3-offsite
+	backend type=s3,client=backblaze-b2,bucket={{ pbs_s3_bucket }}
+	gc-schedule sun 05:00
+	path /backup/s3-cache
+{% endif %}

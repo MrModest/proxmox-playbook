@@ -1,0 +1,9 @@
+{% if pbs_s3_enabled %}
+sync: local-to-s3
+	comment Offsite copy to Backblaze B2, after the 01:00 backups
+	encrypted-only true
+	remote-store local
+	remove-vanished false
+	schedule 02:30
+	store s3-offsite
+{% endif %}

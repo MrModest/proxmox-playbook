@@ -1,0 +1,21 @@
+[global]
+keyboard = "{{ pbs_keyboard }}"
+country = "{{ pbs_country }}"
+timezone = "{{ pbs_timezone }}"
+fqdn = "{{ pbs_fqdn }}"
+mailto = "root@localhost"
+root-password-hashed = "{{ pbs_root_hash }}"
+# Power off instead of rebooting, so the host can eject the ISO first.
+reboot-mode = "power-off"
+
+[network]
+source = "from-dhcp"
+
+[disk-setup]
+filesystem = "ext4"
+# Only the OS disk is attached during the install.
+disk-list = ["sda"]
+
+[first-boot]
+source = "from-iso"
+ordering = "fully-up"

@@ -1,8 +1,8 @@
 # proxmox-playbook
 
-Ansible for the Proxmox VE host `hp-elitedesk` (192.168.178.115). It sets up node_exporter for Grafana, sets ZFS properties on the VM disks, and runs a restic backup of the AI sandbox VM's home folder to Backblaze B2.
+Ansible for the Proxmox VE host `hp-elitedesk` (192.168.178.115). It sets up node_exporter for Grafana, sets ZFS properties on the VM disks, builds and configures the Proxmox Backup Server VM, and runs a restic backup of the AI sandbox VM's home folder.
 
-The VMs themselves are not created or configured here. A VM that exists is recovered from its PBS backup, not rebuilt.
+PBS (VM 103) is the one VM managed here: it is rebuilt from this playbook rather than restored, since PBS can't back itself up. Other VMs are not created here. They are restored from PBS, except the AI sandbox, which is rebuilt with ai-sandbox-playbook and gets its files back from restic.
 
 ## Requirements
 
@@ -16,7 +16,7 @@ The VMs themselves are not created or configured here. A VM that exists is recov
 ansible-playbook playbook.yml
 ```
 
-Run one role with its tag: `node_exporter`, `zfs` or `sandbox_backup`.
+Run one role with its tag: `node_exporter`, `zfs`, `pbs`, `backup_job` or `sandbox_backup`.
 
 ## Roles
 
@@ -24,10 +24,35 @@ Run one role with its tag: `node_exporter`, `zfs` or `sandbox_backup`.
 |---|---|
 | `node_exporter` | node_exporter with the smartmon and nvme collectors, plus textfile scripts for ZFS space and SMART self-test results. Alloy on the homeserver scrapes it as job `proxmox_node`. |
 | `zfs` | ZFS properties from `zfs_properties`, such as zstd compression on the AI sandbox's zvol |
+| `pbs` | The PBS VM (103). If it's missing, installs it unattended from the official ISO, then configures it through the guest agent: pool and datasets, certificate, datastores `local` and `s3-offsite`, prune, sync and verify jobs, notifications, and the token for the host. Also keeps the host's `pbs-local` storage and its encryption key. See "PBS" below. |
 | `backup_job` | The nightly backup job to PBS (01:00, storage `pbs-local`). It backs up every VM except 103 (PBS itself) and 100 (the AI sandbox, which `sandbox_backup` covers). Only the options in `backup_job_options` are checked; a missing job is created. Change the job here, not in the web UI, or the next run puts it back. |
 | `sandbox_backup` | restic, `/etc/restic`, the `rpool/restic` dataset for the local repository, the `sandbox-backup` script, its systemd services and timers, and a failure mail |
 
-Not managed here yet: VM creation, the PBS storage `pbs-local`, the firewall rule that lets only the homeserver (`192.168.178.34`) reach port 9100, in `/etc/pve/firewall/cluster.fw`, and the `smartd` self-test schedule in `/etc/smartd.conf`.
+Not managed here yet: creating VMs other than PBS, the firewall rule that lets only the homeserver (`192.168.178.34`) reach port 9100, in `/etc/pve/firewall/cluster.fw`, and the `smartd` self-test schedule in `/etc/smartd.conf`.
+
+## PBS
+
+PBS keeps nothing that can't be rebuilt. The backups live on the passed-through HDD (`local`) and in the B2 bucket (`s3-offsite`), and each datastore holds its own indexes. PBS's own config is small and lives in this role. The vault (`v_pbs`) holds the rest:
+
+| Secret | Why |
+|---|---|
+| `encryption_key` | The client-side key in `/etc/pve/priv/storage/pbs-local.enc`. Without it no backup can be restored, so it is also in 1Password. |
+| `proxy_pem`, `proxy_key` | PBS's TLS certificate. Putting it back keeps the fingerprint the host pins (`pbs_fingerprint`). |
+| `s3.access_key`, `s3.secret_key` | The B2 key for the PBS bucket |
+| `root_password` | Root login for the PBS web UI. Only used when installing. |
+
+PBS has no SSH. The role talks to it with `qm guest exec` from the host, so a fresh install has to start the guest agent by itself: the installer runs a first-boot script that disables SSH, sets the no-subscription repository, upgrades, switches the network to DHCP and starts the agent.
+
+### Rebuilding PBS
+
+1. If VM 103 still exists, remove it, but keep the HDD out of it: `qm set 103 --delete scsi1`, then `qm destroy 103`. The role refuses to start while another VM has the HDD, because two VMs importing the same pool corrupt it.
+2. Run `ansible-playbook playbook.yml --tags pbs`. It downloads and checks the ISO, installs PBS in a new VM 103 with the same MAC (so the router hands out .117 again), attaches the HDD after the install, and waits for the guest agent. That takes about 15 minutes.
+3. The configuration step imports the `backup` pool, re-adds `local` over the existing chunks, and takes `s3-offsite` back over from the old PBS (`--overwrite-in-use`). The certificate comes from the vault, so the host keeps trusting it.
+4. A new install has a new token secret, so the role creates one and writes it to the host's storage. If the host's storage is missing, as after a host rebuild, the role adds it with the encryption key from the vault.
+
+If the HDD is lost too, set `pbs_pool_create: true` for one run to create an empty pool on the replacement disk. `local` then starts empty and the old backups are restored from `s3-offsite`.
+
+Tested on 2026-12-16 with a throwaway VM 9103 and an 8 GB virtual disk in place of the HDD, without S3 and without the host storage: the install, a second run with no changes, and a fresh config finding an existing pool and datastore. Taking over `s3-offsite` on a new PBS was not tested.
 
 ## Sandbox backup
 

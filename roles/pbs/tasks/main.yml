@@ -1,0 +1,58 @@
+---
+- name: Check the inputs
+  ansible.builtin.assert:
+    that:
+      - (pbs_hdd | length > 0) != (pbs_data_disk | length > 0)
+      - v_pbs.encryption_key | length > 0
+      - v_pbs.proxy_pem is search('BEGIN CERTIFICATE')
+    fail_msg: Set exactly one of pbs_hdd and pbs_data_disk, and load v_pbs from the vault.
+    quiet: true
+
+- name: Check whether the VM exists
+  ansible.builtin.command: qm status {{ pbs_vmid }}
+  register: pbs_vm_status
+  changed_when: false
+  failed_when: false
+
+- name: Install PBS in a new VM
+  ansible.builtin.include_tasks: create.yml
+  when: pbs_vm_status.rc != 0
+
+- name: Check the host's PBS storage
+  ansible.builtin.shell: |
+    set -e
+    pvesm status --storage {{ pbs_storage }} >/dev/null 2>&1 || { echo missing; exit 0; }
+    test -s /etc/pve/priv/storage/{{ pbs_storage }}.pw || echo no-password
+  register: pbs_storage_state
+  changed_when: false
+  when: pbs_host_storage | bool
+
+- name: Configure PBS through the guest agent
+  vars:
+    # A missing storage or password means the host has no token secret to use.
+    pbs_new_token: "{{ pbs_host_storage | bool and pbs_storage_state.stdout | length > 0 }}"
+  ansible.builtin.command:
+    cmd: qm guest exec {{ pbs_vmid }} --timeout 600 --pass-stdin 1 -- bash
+    stdin: "{{ lookup('template', 'configure.sh.j2') }}"
+  register: pbs_configure
+  changed_when: false
+  no_log: true
+
+- name: Read the result
+  ansible.builtin.set_fact:
+    pbs_result: "{{ pbs_configure.stdout | from_json }}"
+  no_log: true
+
+- name: Show what changed
+  ansible.builtin.debug:
+    msg: "{{ pbs_result['out-data'] | default('') | regex_findall('CHANGED: .*') }}"
+  changed_when: pbs_result['out-data'] | default('') is search('CHANGED:')
+
+- name: Fail on a configuration error
+  ansible.builtin.fail:
+    msg: "{{ pbs_result['err-data'] | default('no error output') }}"
+  when: pbs_result.exitcode != 0
+
+- name: Point the host's storage at PBS
+  ansible.builtin.include_tasks: host_storage.yml
+  when: pbs_host_storage | bool

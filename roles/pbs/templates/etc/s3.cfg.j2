@@ -1,0 +1,7 @@
+s3-endpoint: backblaze-b2
+	access-key {{ v_pbs.s3.access_key }}
+	endpoint {{ '{{bucket}}' }}.s3.{{ '{{region}}' }}.backblazeb2.com
+	provider-quirks skip-if-none-match-header
+	region {{ pbs_s3_region }}
+	secret-key {{ v_pbs.s3.secret_key }}
+	use-node-proxy false
