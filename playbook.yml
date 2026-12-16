@@ -15,6 +15,16 @@
         name: firewall
       tags: [firewall]
 
+    - name: Proxmox notifications
+      ansible.builtin.import_role:
+        name: notifications
+      tags: [notifications]
+
+    - name: SMART monitoring and self-tests
+      ansible.builtin.import_role:
+        name: smartd
+      tags: [smartd]
+
     - name: Metrics for Grafana
       ansible.builtin.import_role:
         name: node_exporter

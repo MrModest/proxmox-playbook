@@ -1,0 +1,8 @@
+---
+# Proxmox notification targets and matchers, kept exactly as in files/.
+# The SMTP relay needs no login, so the private file holds no secret.
+notifications_files:
+  - src: notifications.cfg
+    dest: /etc/pve/notifications.cfg
+  - src: notifications-priv.cfg
+    dest: /etc/pve/priv/notifications.cfg

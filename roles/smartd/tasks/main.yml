@@ -1,0 +1,11 @@
+---
+- name: Write smartd.conf
+  ansible.builtin.copy:
+    src: smartd.conf
+    dest: /etc/smartd.conf
+    owner: root
+    group: root
+    mode: "0644"
+    # Fails on a config smartd can't read, before the file is replaced.
+    validate: smartd -q showtests -c %s
+  notify: Reload smartd

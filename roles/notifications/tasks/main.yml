@@ -1,0 +1,20 @@
+---
+- name: Compare the notification files
+  ansible.builtin.stat:
+    path: "{{ item.dest }}"
+    checksum_algorithm: sha256
+  loop: "{{ notifications_files }}"
+  loop_control:
+    label: "{{ item.dest }}"
+  register: notifications_current
+
+# /etc/pve is a cluster filesystem, so write in place rather than with copy.
+- name: Write the notification files that differ
+  ansible.builtin.shell: cat > {{ item.item.dest }}
+  args:
+    stdin: "{{ lookup('file', item.item.src) }}"
+  loop: "{{ notifications_current.results }}"
+  loop_control:
+    label: "{{ item.item.dest }}"
+  when: item.stat.checksum | default('') != (lookup('file', item.item.src) + '\n') | hash('sha256')
+  changed_when: true
