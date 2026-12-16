@@ -1,0 +1,41 @@
+#!/bin/sh
+# Writes ZFS pool and dataset space metrics for node_exporter's textfile collector.
+# Runs from zfs-usage-textfile.timer. Values are bytes.
+set -eu
+dir=/var/lib/prometheus/node-exporter
+tmp=$(mktemp "$dir/.zfs_usage.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+{
+  echo "# HELP zfs_pool_size_bytes Pool size."
+  echo "# TYPE zfs_pool_size_bytes gauge"
+  echo "# HELP zfs_pool_allocated_bytes Pool space allocated."
+  echo "# TYPE zfs_pool_allocated_bytes gauge"
+  echo "# HELP zfs_pool_free_bytes Pool space free."
+  echo "# TYPE zfs_pool_free_bytes gauge"
+  zpool list -Hp -o name,size,alloc,free | while read -r p size alloc free; do
+    echo "zfs_pool_size_bytes{pool=\"$p\"} $size"
+    echo "zfs_pool_allocated_bytes{pool=\"$p\"} $alloc"
+    echo "zfs_pool_free_bytes{pool=\"$p\"} $free"
+  done
+  echo "# HELP zfs_dataset_used_bytes Space used by the dataset or volume, children and snapshots included."
+  echo "# TYPE zfs_dataset_used_bytes gauge"
+  echo "# HELP zfs_dataset_available_bytes Space available to the dataset."
+  echo "# TYPE zfs_dataset_available_bytes gauge"
+  echo "# HELP zfs_dataset_snapshot_used_bytes Space held only by snapshots."
+  echo "# TYPE zfs_dataset_snapshot_used_bytes gauge"
+  echo "# HELP zfs_volume_size_bytes Size the VM sees (volsize); 0 for filesystems."
+  echo "# TYPE zfs_volume_size_bytes gauge"
+  zfs list -Hp -t filesystem,volume -o name,type,used,avail,usedsnap,volsize | while read -r n t used avail snap vol; do
+    vmid=$(echo "$n" | sed -n "s|.*/vm-\([0-9]*\)-disk-[0-9]*$|\1|p")
+    vmname=""
+    [ -n "$vmid" ] && vmname=$(sed -n "s/^name: //p;/^\[/q" "/etc/pve/qemu-server/$vmid.conf" 2>/dev/null || true)
+    [ "$vol" = "-" ] && vol=0
+    l="dataset=\"$n\",type=\"$t\",vmid=\"$vmid\",vm_name=\"$vmname\""
+    echo "zfs_dataset_used_bytes{$l} $used"
+    echo "zfs_dataset_available_bytes{$l} $avail"
+    echo "zfs_dataset_snapshot_used_bytes{$l} $snap"
+    echo "zfs_volume_size_bytes{$l} $vol"
+  done
+} > "$tmp"
+chmod 0644 "$tmp"
+mv "$tmp" "$dir/zfs_usage.prom"

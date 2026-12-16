@@ -1,0 +1,62 @@
+---
+- name: Install node_exporter and its collectors
+  ansible.builtin.apt:
+    name: "{{ node_exporter_packages }}"
+    install_recommends: false
+
+- name: Start node_exporter
+  ansible.builtin.systemd_service:
+    name: prometheus-node-exporter.service
+    enabled: true
+    state: started
+
+- name: Enable the collector timers in use
+  ansible.builtin.systemd_service:
+    name: prometheus-node-exporter-{{ item }}.timer
+    enabled: true
+    state: started
+  loop: "{{ node_exporter_collector_timers_enabled }}"
+
+- name: Disable the collector timers not in use
+  ansible.builtin.systemd_service:
+    name: prometheus-node-exporter-{{ item }}.timer
+    enabled: false
+    state: stopped
+  loop: "{{ node_exporter_collector_timers_disabled }}"
+
+- name: Install the textfile scripts
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /usr/local/bin/{{ item }}
+    mode: "0755"
+  loop: [zfs-usage-textfile, smart-selftest-textfile]
+
+- name: Install the ZFS usage units
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /etc/systemd/system/{{ item }}
+    mode: "0644"
+  loop: [zfs-usage-textfile.service, zfs-usage-textfile.timer]
+  notify: Reload systemd
+
+- name: Create the smartmon collector drop-in folder
+  ansible.builtin.file:
+    path: /etc/systemd/system/prometheus-node-exporter-smartmon.service.d
+    state: directory
+    mode: "0755"
+
+- name: Export SMART self-test results after each smartmon run
+  ansible.builtin.copy:
+    src: smartmon-selftest.conf
+    dest: /etc/systemd/system/prometheus-node-exporter-smartmon.service.d/selftest.conf
+    mode: "0644"
+  notify: Reload systemd
+
+- name: Apply systemd changes before starting timers
+  ansible.builtin.meta: flush_handlers
+
+- name: Refresh ZFS usage metrics every 5 minutes
+  ansible.builtin.systemd_service:
+    name: zfs-usage-textfile.timer
+    enabled: true
+    state: started

@@ -10,6 +10,11 @@
       tags: [always]
 
   tasks:
+    - name: Metrics for Grafana
+      ansible.builtin.import_role:
+        name: node_exporter
+      tags: [node_exporter]
+
     - name: ZFS dataset properties
       ansible.builtin.import_role:
         name: zfs

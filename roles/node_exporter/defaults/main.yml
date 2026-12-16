@@ -1,0 +1,11 @@
+---
+node_exporter_packages:
+  - prometheus-node-exporter
+  - prometheus-node-exporter-collectors # smartmon, nvme and other textfile collectors
+  - nvme-cli # used by the nvme collector
+  - smartmontools # used by the smartmon collector; Proxmox ships it too
+
+# Textfile collectors from prometheus-node-exporter-collectors.
+node_exporter_collector_timers_enabled: [smartmon, nvme]
+# No IPMI or Mellanox hardware here; Proxmox reports apt updates itself.
+node_exporter_collector_timers_disabled: [apt, ipmitool-sensor, mellanox-hca-temp]

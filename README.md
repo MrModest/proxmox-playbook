@@ -1,6 +1,6 @@
 # proxmox-playbook
 
-Ansible for the Proxmox VE host `hp-elitedesk` (192.168.178.115). It sets ZFS properties on the VM disks and runs a restic backup of the AI sandbox VM's home folder to Backblaze B2.
+Ansible for the Proxmox VE host `hp-elitedesk` (192.168.178.115). It sets up node_exporter for Grafana, sets ZFS properties on the VM disks, and runs a restic backup of the AI sandbox VM's home folder to Backblaze B2.
 
 The VMs themselves are not created or configured here. A VM that exists is recovered from its PBS backup, not rebuilt.
 
@@ -16,14 +16,17 @@ The VMs themselves are not created or configured here. A VM that exists is recov
 ansible-playbook playbook.yml
 ```
 
-Run one role with its tag: `zfs` or `sandbox_backup`.
+Run one role with its tag: `node_exporter`, `zfs` or `sandbox_backup`.
 
 ## Roles
 
 | Role | Sets up |
 |---|---|
+| `node_exporter` | node_exporter with the smartmon and nvme collectors, plus textfile scripts for ZFS space and SMART self-test results. Alloy on the homeserver scrapes it as job `proxmox_node`. |
 | `zfs` | ZFS properties from `zfs_properties`, such as zstd compression on the AI sandbox's zvol |
 | `sandbox_backup` | restic, `/etc/restic`, the `rpool/restic` dataset for the local repository, the `sandbox-backup` script, its systemd services and timers, and a failure mail |
+
+Not managed here yet: the firewall rule that lets only the homeserver (`192.168.178.34`) reach port 9100, in `/etc/pve/firewall/cluster.fw`, and the `smartd` self-test schedule in `/etc/smartd.conf`.
 
 ## Sandbox backup
 
