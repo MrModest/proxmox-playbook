@@ -1,0 +1,20 @@
+---
+- name: Compare the firewall files
+  ansible.builtin.stat:
+    path: /etc/pve/firewall/{{ item }}
+    checksum_algorithm: sha256
+  loop: "{{ firewall_files }}"
+  register: firewall_current
+
+# /etc/pve is a cluster filesystem, so write in place rather than with copy,
+# which renames a temporary file.
+- name: Write the firewall files that differ
+  ansible.builtin.shell: cat > /etc/pve/firewall/{{ item.item }}
+  args:
+    stdin: "{{ lookup('file', item.item) }}"
+  loop: "{{ firewall_current.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.stat.checksum | default('') != (lookup('file', item.item) + '\n') | hash('sha256')
+  changed_when: true
+  notify: Check that the firewall rules compile

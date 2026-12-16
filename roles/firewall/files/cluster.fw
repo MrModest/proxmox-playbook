@@ -1,0 +1,8 @@
+[OPTIONS]
+enable: 1
+
+[RULES]
+IN ACCEPT -source 192.168.178.0/24 -p tcp -dport 22 # SSH from LAN
+IN ACCEPT -source 192.168.178.0/24 -p tcp -dport 8006 # web UI/API from LAN
+IN ACCEPT -source 192.168.178.34 -p tcp -dport 9100 # node_exporter, scraped by Alloy on homeserver
+IN ACCEPT -p icmp # ping

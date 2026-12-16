@@ -10,6 +10,11 @@
       tags: [always]
 
   tasks:
+    - name: Proxmox firewall rules
+      ansible.builtin.import_role:
+        name: firewall
+      tags: [firewall]
+
     - name: Metrics for Grafana
       ansible.builtin.import_role:
         name: node_exporter

@@ -16,19 +16,20 @@ PBS (VM 103) is the one VM managed here: it is rebuilt from this playbook rather
 ansible-playbook playbook.yml
 ```
 
-Run one role with its tag: `node_exporter`, `zfs`, `pbs`, `backup_job` or `sandbox_backup`.
+Run one role with its tag: `firewall`, `node_exporter`, `zfs`, `pbs`, `backup_job` or `sandbox_backup`.
 
 ## Roles
 
 | Role | Sets up |
 |---|---|
+| `firewall` | The Proxmox firewall files, kept exactly as in `roles/firewall/files/`: `cluster.fw` (SSH and web UI from the LAN, port 9100 only from the homeserver, ping) and `100.fw` (the AI sandbox's isolation from the host and the LAN). After a change it checks that `pve-firewall compile` reports no errors. Edit the files here, not in the web UI, or the next run puts them back. |
 | `node_exporter` | node_exporter with the smartmon and nvme collectors, plus textfile scripts for ZFS space and SMART self-test results. Alloy on the homeserver scrapes it as job `proxmox_node`. |
 | `zfs` | ZFS properties from `zfs_properties`, such as zstd compression on the AI sandbox's zvol |
 | `pbs` | The PBS VM (103). If it's missing, installs it unattended from the official ISO, then configures it through the guest agent: pool and datasets, certificate, datastores `local` and `s3-offsite`, prune, sync and verify jobs, notifications, and the token for the host. Also keeps the host's `pbs-local` storage and its encryption key. See "PBS" below. |
 | `backup_job` | The nightly backup job to PBS (01:00, storage `pbs-local`). It backs up every VM except 103 (PBS itself) and 100 (the AI sandbox, which `sandbox_backup` covers). Only the options in `backup_job_options` are checked; a missing job is created. Change the job here, not in the web UI, or the next run puts it back. |
 | `sandbox_backup` | restic, `/etc/restic`, the `rpool/restic` dataset for the local repository, the `sandbox-backup` script, its systemd services and timers, and a failure mail |
 
-Not managed here yet: creating VMs other than PBS, the firewall rule that lets only the homeserver (`192.168.178.34`) reach port 9100, in `/etc/pve/firewall/cluster.fw`, and the `smartd` self-test schedule in `/etc/smartd.conf`.
+Not managed here yet: creating VMs other than PBS, the `smartd` self-test schedule in `/etc/smartd.conf`, and the Proxmox notification settings in `/etc/pve/notifications.cfg`.
 
 ## PBS
 

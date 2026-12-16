@@ -1,0 +1,7 @@
+---
+# Proxmox firewall files under /etc/pve/firewall, kept exactly as in files/.
+# cluster.fw: who may reach the host. 100.fw: the AI sandbox's isolation
+# from the host and the LAN (see ai-sandbox-playbook).
+firewall_files:
+  - cluster.fw
+  - 100.fw

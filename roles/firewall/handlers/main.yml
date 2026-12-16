@@ -1,0 +1,6 @@
+---
+- name: Check that the firewall rules compile
+  ansible.builtin.command: pve-firewall compile
+  register: firewall_compile
+  changed_when: false
+  failed_when: firewall_compile.rc != 0 or firewall_compile.stderr is search('(?i)error|warn')
