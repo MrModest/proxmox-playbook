@@ -1,11 +1,11 @@
 [Unit]
-Description=Forget, prune and check the AI sandbox restic repository
+Description=Forget, prune and check VM %i's restic repositories
 Wants=network-online.target
 After=network-online.target
 OnFailure=notify-failure@%n.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/sbin/sandbox-backup maintenance
+ExecStart=/usr/local/sbin/restic-backup %i maintenance
 Nice=19
 IOSchedulingClass=idle

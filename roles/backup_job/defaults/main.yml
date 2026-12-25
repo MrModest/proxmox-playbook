@@ -7,9 +7,9 @@ backup_job_options:
   storage: pbs-local
   mode: snapshot
   all: 1
-  # 100: the AI sandbox, backed up by restic instead (role sandbox_backup).
-  # 103: PBS itself.
-  exclude: "100,103"
+  # 100 and 104: the AI sandbox and the Hermes VM, backed up by restic instead
+  # (role restic_backup). 103: PBS itself.
+  exclude: "100,103,104"
   notes-template: !unsafe "{{guestname}}"  # noqa: jinja[spacing]
   comment: Managed by MrModest/proxmox-playbook, role backup_job
   enabled: 1

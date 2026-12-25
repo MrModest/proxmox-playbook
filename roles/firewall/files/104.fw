@@ -1,0 +1,27 @@
+[OPTIONS]
+enable: 1
+policy_in: DROP
+policy_out: ACCEPT
+dhcp: 1
+ndp: 1
+radv: 0
+macfilter: 1
+
+[RULES]
+IN ACCEPT -source 192.168.178.34 -p tcp -dport 9120 # Hermes webapp, only via Caddy on the homeserver
+IN ACCEPT -source 192.168.178.0/24 -p tcp -dport 22 # SSH for vm-admin (includes AI-Sandbox .58 during setup)
+OUT ACCEPT -dest 192.168.178.34 -p tcp -dport 443 # Caddy; Caddy limits this VM to hatchdoor., cliproxy. and authentik.
+OUT ACCEPT -dest 192.168.178.55 -p udp -dport 53 # LAN DNS (split DNS for modestlab.dev)
+OUT ACCEPT -dest 192.168.178.55 -p tcp -dport 53 # LAN DNS
+OUT ACCEPT -dest fddc:33e7:3fb3:0:3481:7006:c8b:1fda -p udp -dport 53 # LAN DNS v6
+OUT ACCEPT -dest fddc:33e7:3fb3:0:3481:7006:c8b:1fda -p tcp -dport 53 # LAN DNS v6
+OUT DROP -dest 192.168.178.0/24 # rest of LAN incl. Proxmox host
+OUT DROP -dest fddc:33e7:3fb3::/64 # LAN ULA
+OUT DROP -dest 2a02:8109:869b:b800::/64 # LAN global v6 prefix
+OUT DROP -dest fe80::/10 # link-local (NDP is allowed by ndp option)
+OUT DROP -dest 224.0.0.0/4 # IPv4 multicast (mDNS, SSDP, other discovery)
+OUT DROP -dest ff02::fb # IPv6 mDNS
+OUT DROP -dest ff02::c # IPv6 SSDP
+IN DROP -dest 224.0.0.0/4 # inbound IPv4 multicast announcements
+IN DROP -dest ff02::fb # inbound IPv6 mDNS announcements
+IN DROP -dest ff02::c # inbound IPv6 SSDP announcements

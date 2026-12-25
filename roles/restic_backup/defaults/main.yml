@@ -1,0 +1,114 @@
+---
+restic_backup_restic_version: 0.20.0
+restic_backup_restic_sha256: 0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7
+
+# restic's local repositories live on this dataset, one folder per VM.
+restic_backup_local_dataset: rpool/restic
+restic_backup_local_path: /var/lib/restic
+
+restic_backup_maintenance_schedule: "Sun *-*-* 04:30:00"
+restic_backup_timers_enabled: true
+
+# Where each VM's snapshot is mounted read-only. Keep a VM's mount point once it has
+# snapshots: restic groups snapshots by path, so a new path starts a new history.
+restic_backup_sandbox_home: /mnt/sandbox/home/me
+restic_backup_hermes_root: /mnt/hermes-vm
+
+# One entry per VM. Each run backs up to every enabled repository in `repos`, in order:
+# the local one makes restores fast while the host is fine, B2 is the offsite copy.
+# Units: restic-backup@<name>.timer and restic-backup-maintenance@<name>.timer.
+restic_backup_vms:
+  - name: ai-sandbox
+    vmid: 100
+    zvol: rpool/data/vm-100-disk-0
+    partition: 3
+    # An empty vg mounts the partition directly.
+    vg: ubuntu-vg
+    lv: ubuntu-lv
+    mount: /mnt/sandbox
+    password: "{{ v_sandbox_backup.repo_password }}"
+    paths: ["{{ restic_backup_sandbox_home }}"]
+    schedule: "*-*-* 00/2:15:00"
+    forget: --keep-hourly 24 --keep-daily 14 --keep-weekly 8 --keep-monthly 12
+    repos:
+      - name: local
+        repository: "{{ restic_backup_local_path }}/sandbox"
+        check_subset: 20%
+      - name: b2
+        repository: "s3:s3.eu-central-003.backblazeb2.com/{{ v_sandbox_backup.b2.bucket }}/sandbox"
+        check_subset: 5%
+        env:
+          AWS_ACCESS_KEY_ID: "{{ v_sandbox_backup.b2.key_id }}"
+          AWS_SECRET_ACCESS_KEY: "{{ v_sandbox_backup.b2.key }}"
+    # Paths are as the host sees them; a pattern without a slash matches that name anywhere.
+    excludes:
+      - "{{ restic_backup_sandbox_home }}/.cache"
+      - "{{ restic_backup_sandbox_home }}/snap"
+      - "{{ restic_backup_sandbox_home }}/Android"
+      - "{{ restic_backup_sandbox_home }}/.gradle"
+      - "{{ restic_backup_sandbox_home }}/.nvm"
+      - "{{ restic_backup_sandbox_home }}/.rustup"
+      - "{{ restic_backup_sandbox_home }}/.cargo/registry"
+      - "{{ restic_backup_sandbox_home }}/.cargo/git"
+      - "{{ restic_backup_sandbox_home }}/go/pkg"
+      - "{{ restic_backup_sandbox_home }}/.local/share/pnpm"
+      - "{{ restic_backup_sandbox_home }}/.local/share/swiftly"
+      - "{{ restic_backup_sandbox_home }}/.local/share/uv"
+      - "{{ restic_backup_sandbox_home }}/.local/share/claude"
+      - "{{ restic_backup_sandbox_home }}/.local/share/fonts"
+      - "{{ restic_backup_sandbox_home }}/.android/avd"
+      - "{{ restic_backup_sandbox_home }}/.config/swiftpm/swift-sdks"
+      - "{{ restic_backup_sandbox_home }}/.npm"
+      - "{{ restic_backup_sandbox_home }}/.codex/packages"
+      - "{{ restic_backup_sandbox_home }}/.claude/remote"
+      - "{{ restic_backup_sandbox_home }}/.agent-browser/browsers"
+      - "{{ restic_backup_sandbox_home }}/.linkedin-mcp/patchright-browsers"
+      - "{{ restic_backup_sandbox_home }}/.t3/runtime"
+      - "{{ restic_backup_sandbox_home }}/.t3/tools"
+      - "{{ restic_backup_sandbox_home }}/.local/opt"
+      - node_modules
+      - target
+      - build
+      - dist
+      - .next
+      - .gradle
+
+  # The Hermes VM (hermes-vm-playbook). Only Hermes' state and its shared folders;
+  # the OS and Hermes itself are rebuilt by the playbooks.
+  - name: hermes-vm
+    vmid: 104
+    zvol: rpool/data/vm-104-disk-0
+    # Ubuntu cloud image: ext4 root on partition 1, no LVM.
+    partition: 1
+    vg: ""
+    lv: ""
+    mount: "{{ restic_backup_hermes_root }}"
+    password: "{{ v_hermes_vm_backup.repo_password }}"
+    paths:
+      - "{{ restic_backup_hermes_root }}/home/hermes/.hermes"
+      - "{{ restic_backup_hermes_root }}/srv/hermes"
+    schedule: "*-*-* 00/2:45:00"
+    forget: --keep-hourly 24 --keep-daily 14 --keep-weekly 8 --keep-monthly 12
+    repos:
+      - name: local
+        repository: "{{ restic_backup_local_path }}/hermes-vm"
+        check_subset: 20%
+      # Off until its bucket exists and the existing key is extended to it.
+      - name: b2
+        enabled: false
+        repository: "s3:s3.eu-central-003.backblazeb2.com/{{ v_hermes_vm_backup.b2.bucket | default('TODO') }}/hermes-vm"
+        check_subset: 5%
+        env:
+          AWS_ACCESS_KEY_ID: "{{ v_sandbox_backup.b2.key_id }}"
+          AWS_SECRET_ACCESS_KEY: "{{ v_sandbox_backup.b2.key }}"
+    excludes:
+      # Hermes' code checkout, venvs, tools and package caches; hermes-vm-playbook
+      # reinstalls them. Uploads in .hermes/cache/{documents,images,audio} stay in.
+      - "{{ restic_backup_hermes_root }}/home/hermes/.hermes/hermes-agent"
+      - "{{ restic_backup_hermes_root }}/home/hermes/.hermes/installs"
+      - "{{ restic_backup_hermes_root }}/home/hermes/.hermes/tools"
+      - "{{ restic_backup_hermes_root }}/home/hermes/.hermes/cache/uv"
+      - "{{ restic_backup_hermes_root }}/home/hermes/.hermes/cache/pnpm"
+      - "{{ restic_backup_hermes_root }}/home/hermes/.hermes/.disk_reserve"
+      - .cache
+      - node_modules
