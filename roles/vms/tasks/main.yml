@@ -1,0 +1,7 @@
+---
+- name: Manage VM {{ vm.id }}
+  ansible.builtin.include_tasks: vm.yml
+  loop: "{{ vms_list }}"
+  loop_control:
+    loop_var: vm
+    label: "{{ vm.id }} {{ vm.options.name }}"

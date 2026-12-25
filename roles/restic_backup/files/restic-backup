@@ -1,27 +1,30 @@
 #!/bin/bash
-# Back up the AI sandbox's home folder with restic from the Proxmox host.
+# Back up a VM's files with restic from the Proxmox host.
 # It reads a read-only ZFS snapshot of the VM's disk, so nothing runs inside
 # the VM and the agents there never see the backup secrets.
 #
-#   sandbox-backup backup       freeze, snapshot, thaw, mount read-only,
-#                               back up to every repository, clean up
-#   sandbox-backup maintenance  forget old snapshots, prune and check each repository
+#   restic-backup <vm> backup       freeze, snapshot, thaw, mount read-only,
+#                                   back up to every repository, clean up
+#   restic-backup <vm> maintenance  forget old snapshots, prune and check each repository
 #
-# Each repository has an env file in /etc/restic/repos/<name>.env. A failure in
-# one repository does not stop the others, but the run exits non-zero.
+# <vm> names a folder in /etc/restic with backup.conf, excludes, password and
+# one env file per repository in repos/<name>.env. A failure in one repository
+# does not stop the others, but the run exits non-zero.
 set -euo pipefail
 
-. /etc/restic/sandbox-backup.conf
+VM=${1:-}
+[ -n "$VM" ] && [ -f "/etc/restic/$VM/backup.conf" ] || { echo "usage: $0 <vm> backup|maintenance" >&2; exit 2; }
+. "/etc/restic/$VM/backup.conf"
 
-REPOS_DIR=${SANDBOX_BACKUP_REPOS:-/etc/restic/repos}
-SNAP="$ZVOL@sandbox-backup"
+REPOS_DIR=/etc/restic/$VM/repos
+SNAP="$ZVOL@restic-backup"
 METRICS=/var/lib/prometheus/node-exporter
 FROZEN=0
 DEV=
 FAILED=
 
-# One run at a time; maintenance waits for a running backup.
-exec 9>/run/sandbox-backup.lock
+# One run at a time across all VMs; maintenance waits for a running backup.
+exec 9>/run/restic-backup.lock
 flock -w 7200 9
 
 write_metrics() { # $1 = file name; the metrics come on stdin
@@ -52,11 +55,11 @@ repos() {
 repo_stats() { # $1 = repository name
   local json
   json=$(in_repo "$1" restic stats --mode raw-data --json) || return 1
-  python3 - "$1" "$json" <<'PY'
+  python3 - "$VM" "$1" "$json" <<'PY'
 import json, sys
-repo, s = sys.argv[1], json.loads(sys.argv[2])
+vm, repo, s = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
 for name, key in [("repo_size_bytes", "total_size"), ("repo_uncompressed_bytes", "total_uncompressed_size")]:
-    print(f'sandbox_backup_{name}{{repo="{repo}"}} {s.get(key, 0)}')
+    print(f'sandbox_backup_{name}{{vm="{vm}",repo="{repo}"}} {s.get(key, 0)}')
 PY
 }
 
@@ -75,7 +78,7 @@ thaw() {
 cleanup() {
   thaw
   if mountpoint -q "$MOUNT"; then umount "$MOUNT"; fi
-  if [ -n "$DEV" ]; then vgchange --config "$(lvm_config "$DEV")" -an "$VG" >/dev/null || true; fi
+  if [ -n "$DEV" ] && [ -n "$VG" ]; then vgchange --config "$(lvm_config "$DEV")" -an "$VG" >/dev/null || true; fi
   if zfs list -H "$SNAP" >/dev/null 2>&1; then zfs destroy "$SNAP"; fi
 }
 
@@ -83,8 +86,8 @@ backup_repo() { # $1 = repository name
   local repo=$1 start out rc=0
   start=$(date +%s)
   out=$(mktemp)
-  in_repo "$repo" restic backup "$BACKUP_PATH" --host "$HOST_TAG" --one-file-system --exclude-caches \
-    --exclude-file /etc/restic/sandbox-excludes --json >"$out" || rc=$?
+  in_repo "$repo" restic backup "${BACKUP_PATHS[@]}" --host "$VM" --one-file-system --exclude-caches \
+    --exclude-file "/etc/restic/$VM/excludes" --json >"$out" || rc=$?
   # 3 means the snapshot was saved but some files could not be read.
   if [ "$rc" != 0 ] && [ "$rc" != 3 ]; then
     echo "backup to $repo failed with exit code $rc:" >&2
@@ -95,9 +98,9 @@ backup_repo() { # $1 = repository name
   echo "$repo: $(grep '"message_type":"summary"' "$out")"
 
   {
-    python3 - "$out" "$start" "$rc" "$repo" <<'PY'
+    python3 - "$out" "$start" "$rc" "$repo" "$VM" <<'PY'
 import json, sys, time
-path, start, rc, repo = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
+path, start, rc, repo, vm = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4], sys.argv[5]
 s = {}
 for line in open(path):
     try:
@@ -107,7 +110,7 @@ for line in open(path):
     if d.get("message_type") == "summary":
         s = d
 now = int(time.time())
-label = f'{{repo="{repo}"}}'
+label = f'{{vm="{vm}",repo="{repo}"}}'
 for name, value in [
     ("last_success_timestamp_seconds", now),
     ("duration_seconds", now - start),
@@ -122,7 +125,7 @@ for name, value in [
     print(f"sandbox_backup_{name}{label} {value}")
 PY
     repo_stats "$repo"
-  } | write_metrics "sandbox_backup_$repo"
+  } | write_metrics "restic_backup_${VM}_$repo"
   rm -f "$out"
 }
 
@@ -148,9 +151,13 @@ backup() {
   udevadm settle
   DEV=$(readlink -f "/dev/zvol/$SNAP-part$PART")
   [ -b "$DEV" ] || { echo "snapshot partition $PART did not appear" >&2; exit 1; }
-  vgchange --config "$(lvm_config "$DEV")" -ay "$VG" >/dev/null
   mkdir -p "$MOUNT"
-  mount -o ro,noload "/dev/$VG/$LV" "$MOUNT"
+  if [ -n "$VG" ]; then
+    vgchange --config "$(lvm_config "$DEV")" -ay "$VG" >/dev/null
+    mount -o ro,noload "/dev/$VG/$LV" "$MOUNT"
+  else
+    mount -o ro,noload "$DEV" "$MOUNT"
+  fi
 
   for repo in $(repos); do
     backup_repo "$repo" || FAILED="$FAILED $repo"
@@ -161,13 +168,13 @@ backup() {
 maintenance_repo() { # $1 = repository name
   local repo=$1 count
   # shellcheck disable=SC2086 # FORGET holds several flags
-  in_repo "$repo" restic forget --host "$HOST_TAG" $FORGET --prune || return 1
+  in_repo "$repo" restic forget --host "$VM" $FORGET --prune || return 1
   in_repo "$repo" sh -c 'restic check --read-data-subset="$CHECK_SUBSET"' || return 1
-  count=$(in_repo "$repo" restic snapshots --host "$HOST_TAG" --json | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')
+  count=$(in_repo "$repo" restic snapshots --host "$VM" --json | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')
   {
-    echo "sandbox_backup_check_last_success_timestamp_seconds{repo=\"$repo\"} $(date +%s)"
-    echo "sandbox_backup_snapshots{repo=\"$repo\"} $count"
-  } | write_metrics "sandbox_backup_check_$repo"
+    echo "sandbox_backup_check_last_success_timestamp_seconds{vm=\"$VM\",repo=\"$repo\"} $(date +%s)"
+    echo "sandbox_backup_snapshots{vm=\"$VM\",repo=\"$repo\"} $count"
+  } | write_metrics "restic_backup_check_${VM}_$repo"
 }
 
 maintenance() {
@@ -179,8 +186,8 @@ maintenance() {
   [ -z "$FAILED" ] || { echo "maintenance failed for:$FAILED" >&2; exit 1; }
 }
 
-case "${1:-}" in
+case "${2:-}" in
   backup) backup ;;
   maintenance) maintenance ;;
-  *) echo "usage: $0 backup|maintenance" >&2; exit 2 ;;
+  *) echo "usage: $0 <vm> backup|maintenance" >&2; exit 2 ;;
 esac
