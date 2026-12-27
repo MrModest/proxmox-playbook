@@ -1,7 +1,9 @@
 ---
 # Proxmox firewall files under /etc/pve/firewall, kept exactly as in files/.
 # cluster.fw: who may reach the host. 100.fw: the AI sandbox's isolation
-# from the host and the LAN (see ai-sandbox-playbook).
+# from the host and the LAN (see ai-sandbox-playbook). 104.fw: the same for
+# the Hermes VM, which only Caddy on the homeserver may reach.
 firewall_files:
   - cluster.fw
   - 100.fw
+  - 104.fw

@@ -1,4 +1,4 @@
 # {{ ansible_managed }}
-{% for pattern in sandbox_backup_excludes %}
+{% for pattern in item.excludes %}
 {{ pattern }}
 {% endfor %}

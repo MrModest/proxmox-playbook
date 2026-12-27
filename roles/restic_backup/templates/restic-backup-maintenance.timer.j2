@@ -1,0 +1,10 @@
+[Unit]
+Description=Forget, prune and check {{ item.name }}'s restic repositories on a schedule
+
+[Timer]
+OnCalendar={{ restic_backup_maintenance_schedule }}
+RandomizedDelaySec=5m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

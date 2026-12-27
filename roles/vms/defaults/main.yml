@@ -1,0 +1,64 @@
+---
+# VMs whose settings live here: PBS doesn't back them up (restic does), so they're
+# rebuilt from this config. On every run only options that differ are set.
+# net0 must keep firewall=1, or <vmid>.fw is silently ignored and the VM reaches the LAN.
+vms_list:
+  # The AI sandbox (ai-sandbox-playbook runs inside it). A missing VM is created
+  # empty: install Ubuntu Server on it, run ai-sandbox-playbook, then restore
+  # /home/me from restic.
+  - id: 100
+    options:
+      name: AI-Sandbox
+      ostype: l26
+      sockets: 1
+      cores: 6
+      cpu: host
+      numa: 0
+      memory: 40960
+      # Proxmox shrinks it towards this when the host passes 80% memory use.
+      balloon: 32768
+      scsihw: virtio-scsi-single
+      boot: order=scsi0;net0
+      agent: enabled=1
+      onboot: 1
+      # Same MAC, so the router hands out 192.168.178.58 again.
+      net0: virtio=BC:24:11:9B:C4:D1,bridge=vmbr0,firewall=1,queues=6
+    create: [--scsi0, "local-zfs:120,discard=on,iothread=1,ssd=1"]
+    next_steps: >-
+      Install Ubuntu Server on it, run ai-sandbox-playbook, then restore /home/me
+      from restic (README, "Restic backups").
+
+  # Hermes Agent (hermes-vm-playbook runs inside it). A missing VM is created from the
+  # Ubuntu cloud image, with cloud-init's user vm-admin and the keys in
+  # files/hermes-vm.authorized_keys.
+  - id: 104
+    options:
+      name: Hermes
+      ostype: l26
+      sockets: 1
+      cores: 2
+      cpu: host
+      memory: 8192
+      balloon: 4096
+      scsihw: virtio-scsi-single
+      boot: order=scsi0
+      agent: enabled=1
+      onboot: 1
+      serial0: socket
+      vga: serial0
+      ciuser: vm-admin
+      ipconfig0: ip=dhcp
+      # Same MAC, so the router hands out 192.168.178.120 again.
+      net0: virtio=BC:24:11:63:DD:EB,bridge=vmbr0,firewall=1
+    cloud_image: noble-server-cloudimg-amd64
+    disk_size: 40G
+    create:
+      - --scsi0
+      - local-zfs:0,import-from=local:import/noble-server-cloudimg-amd64.qcow2,discard=on,iothread=1,ssd=1
+      - --ide2
+      - local-zfs:cloudinit
+      - --sshkeys
+      - /root/vm-104.authorized_keys
+    next_steps: >-
+      Pin its DHCP lease, run hermes-vm-playbook, then restore /home/hermes/.hermes
+      and /srv/hermes from restic (README, "Restic backups").

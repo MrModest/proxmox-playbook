@@ -1,0 +1,9 @@
+# {{ ansible_managed }}
+VMID={{ item.vmid }}
+ZVOL={{ item.zvol }}
+PART={{ item.partition }}
+VG={{ item.vg }}
+LV={{ item.lv }}
+MOUNT={{ item.mount }}
+BACKUP_PATHS=({% for p in item.paths %}{{ p | quote }}{{ ' ' if not loop.last }}{% endfor %})
+FORGET="{{ item.forget }}"

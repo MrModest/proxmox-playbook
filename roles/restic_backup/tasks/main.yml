@@ -1,0 +1,226 @@
+---
+- name: Check that the backup secrets are filled in
+  ansible.builtin.assert:
+    that:
+      - item.password | length >= 20
+      - item.repos | selectattr('enabled', 'undefined') | map(attribute='repository') | select('search', 'TODO') | list | length == 0
+      # An unquoted all-digit key ID turns into a number in YAML.
+      - v_sandbox_backup.b2.key_id is string
+      - v_sandbox_backup.b2.key_id != 'TODO'
+      - v_sandbox_backup.b2.key != 'TODO'
+    fail_msg: Fill in the backup secrets for {{ item.name }} in vars/vault.sops.yml (see README).
+    quiet: true
+  loop: "{{ restic_backup_vms }}"
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+
+- name: Download restic {{ restic_backup_restic_version }}
+  ansible.builtin.get_url:
+    url: "https://github.com/restic/restic/releases/download/v{{ restic_backup_restic_version }}/restic_{{ restic_backup_restic_version }}_linux_amd64.bz2"
+    checksum: "sha256:{{ restic_backup_restic_sha256 }}"
+    dest: "/var/cache/restic_{{ restic_backup_restic_version }}_linux_amd64.bz2"
+    mode: "0644"
+
+- name: Unpack restic {{ restic_backup_restic_version }}
+  ansible.builtin.shell:
+    cmd: >-
+      bunzip2 -c /var/cache/restic_{{ restic_backup_restic_version }}_linux_amd64.bz2
+      > /usr/local/lib/restic-{{ restic_backup_restic_version }}.tmp
+      && chmod 0755 /usr/local/lib/restic-{{ restic_backup_restic_version }}.tmp
+      && mv /usr/local/lib/restic-{{ restic_backup_restic_version }}.tmp /usr/local/lib/restic-{{ restic_backup_restic_version }}
+    creates: /usr/local/lib/restic-{{ restic_backup_restic_version }}
+
+- name: Link restic into PATH
+  ansible.builtin.file:
+    src: /usr/local/lib/restic-{{ restic_backup_restic_version }}
+    dest: /usr/local/bin/restic
+    state: link
+
+- name: Create the shared restic folders
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0700"
+  loop: [/etc/restic, /var/cache/restic]
+
+- name: Create one config folder per VM
+  ansible.builtin.file:
+    path: /etc/restic/{{ item.0.name }}/{{ item.1 }}
+    state: directory
+    mode: "0700"
+  loop: "{{ restic_backup_vms | product(['', 'repos']) | list }}"
+  loop_control:
+    label: /etc/restic/{{ item.0.name }}/{{ item.1 }}
+
+# restic compresses and encrypts its packs, so ZFS compression would only cost CPU.
+- name: Create the dataset for the local repositories
+  community.general.zfs:
+    name: "{{ restic_backup_local_dataset }}"
+    state: present
+    extra_zfs_properties:
+      mountpoint: "{{ restic_backup_local_path }}"
+      compression: "off"
+      recordsize: 1M
+      atime: "off"
+
+- name: Restrict the local repository folder to root
+  ansible.builtin.file:
+    path: "{{ restic_backup_local_path }}"
+    state: directory
+    mode: "0700"
+
+- name: Write each VM's repository password
+  ansible.builtin.copy:
+    content: "{{ item.password }}\n"
+    dest: /etc/restic/{{ item.name }}/password
+    mode: "0600"
+  loop: "{{ restic_backup_vms }}"
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+
+- name: Write one env file per enabled repository
+  ansible.builtin.template:
+    src: repo.env.j2
+    dest: /etc/restic/{{ item.0.name }}/repos/{{ item.1.name }}.env
+    mode: "0600"
+  loop: "{{ restic_backup_vms | subelements('repos') }}"
+  loop_control:
+    label: "{{ item.0.name }}/{{ item.1.name }}"
+  when: item.1.enabled | default(true)
+  no_log: true
+
+# The script backs up to every env file it finds.
+- name: Remove env files of disabled repositories
+  ansible.builtin.file:
+    path: /etc/restic/{{ item.0.name }}/repos/{{ item.1.name }}.env
+    state: absent
+  loop: "{{ restic_backup_vms | subelements('repos') }}"
+  loop_control:
+    label: "{{ item.0.name }}/{{ item.1.name }}"
+  when: not (item.1.enabled | default(true))
+
+- name: Write each VM's backup settings
+  ansible.builtin.template:
+    src: backup.conf.j2
+    dest: /etc/restic/{{ item.name }}/backup.conf
+    mode: "0644"
+  loop: "{{ restic_backup_vms }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Write each VM's excludes
+  ansible.builtin.template:
+    src: excludes.j2
+    dest: /etc/restic/{{ item.name }}/excludes
+    mode: "0644"
+  loop: "{{ restic_backup_vms }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Install the backup script
+  ansible.builtin.copy:
+    src: restic-backup
+    dest: /usr/local/sbin/restic-backup
+    mode: "0755"
+
+- name: Install the systemd units
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /etc/systemd/system/{{ item }}
+    mode: "0644"
+  loop: [restic-backup@.service, restic-backup-maintenance@.service, notify-failure@.service]
+  notify: Reload systemd
+
+- name: Install one pair of timers per VM
+  ansible.builtin.template:
+    src: "{{ item.1 }}.timer.j2"
+    dest: /etc/systemd/system/{{ item.1 }}@{{ item.0.name }}.timer
+    mode: "0644"
+  loop: "{{ restic_backup_vms | product(['restic-backup', 'restic-backup-maintenance']) | list }}"
+  loop_control:
+    label: "{{ item.1 }}@{{ item.0.name }}.timer"
+  notify: Reload systemd
+
+# Before the role covered more than one VM, it was sandbox_backup.
+- name: Stop the old sandbox-backup timers
+  ansible.builtin.systemd_service:
+    name: "{{ item }}.timer"
+    enabled: false
+    state: stopped
+  loop: [sandbox-backup, sandbox-backup-maintenance]
+  failed_when: false
+
+- name: Remove files from the single-VM setup
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/systemd/system/sandbox-backup.service
+    - /etc/systemd/system/sandbox-backup.timer
+    - /etc/systemd/system/sandbox-backup-maintenance.service
+    - /etc/systemd/system/sandbox-backup-maintenance.timer
+    - /usr/local/sbin/sandbox-backup
+    - /etc/restic/sandbox-backup.conf
+    - /etc/restic/sandbox-excludes
+    - /etc/restic/password
+    - /etc/restic/repos
+    - /etc/restic/env
+    # Metrics without a vm label would keep old timestamps alive in Prometheus.
+    - /var/lib/prometheus/node-exporter/sandbox_backup.prom
+    - /var/lib/prometheus/node-exporter/sandbox_backup_check.prom
+    - /var/lib/prometheus/node-exporter/sandbox_backup_local.prom
+    - /var/lib/prometheus/node-exporter/sandbox_backup_b2.prom
+    - /var/lib/prometheus/node-exporter/sandbox_backup_check_local.prom
+    - /var/lib/prometheus/node-exporter/sandbox_backup_check_b2.prom
+  notify: Reload systemd
+
+- name: Read whether the zvols show snapshots as devices
+  ansible.builtin.command: zfs get -H -o value snapdev {{ item.zvol }}
+  loop: "{{ restic_backup_vms }}"
+  loop_control:
+    label: "{{ item.zvol }}"
+  register: restic_backup_snapdev
+  changed_when: false
+
+- name: Show zvol snapshots as devices so the script can mount them
+  ansible.builtin.command: zfs set snapdev=visible {{ item.item.zvol }}
+  loop: "{{ restic_backup_snapdev.results }}"
+  loop_control:
+    label: "{{ item.item.zvol }}"
+  when: item.stdout != 'visible'
+  changed_when: true
+
+- name: Check whether the restic repositories exist
+  ansible.builtin.shell:
+    cmd: set -a; . /etc/restic/{{ item.0.name }}/repos/{{ item.1.name }}.env; restic cat config >/dev/null
+  loop: "{{ restic_backup_vms | subelements('repos') }}"
+  loop_control:
+    label: "{{ item.0.name }}/{{ item.1.name }}"
+  when: item.1.enabled | default(true)
+  register: restic_backup_repo_check
+  changed_when: false
+  # 10 means the repository does not exist yet.
+  failed_when: restic_backup_repo_check.rc | default(0) not in [0, 10]
+
+- name: Create missing restic repositories
+  ansible.builtin.shell:
+    cmd: set -a; . /etc/restic/{{ item.item.0.name }}/repos/{{ item.item.1.name }}.env; restic init
+  loop: "{{ restic_backup_repo_check.results }}"
+  loop_control:
+    label: "{{ item.item.0.name }}/{{ item.item.1.name }}"
+  when: item.rc | default(0) == 10
+  changed_when: true
+
+- name: Apply systemd changes before starting the timers
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable the backup timers
+  ansible.builtin.systemd_service:
+    name: "{{ item.1 }}@{{ item.0.name }}.timer"
+    enabled: "{{ restic_backup_timers_enabled | bool }}"
+    state: "{{ 'started' if restic_backup_timers_enabled | bool else 'stopped' }}"
+  loop: "{{ restic_backup_vms | product(['restic-backup', 'restic-backup-maintenance']) | list }}"
+  loop_control:
+    label: "{{ item.1 }}@{{ item.0.name }}.timer"

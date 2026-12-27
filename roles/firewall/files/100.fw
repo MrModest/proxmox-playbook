@@ -14,6 +14,7 @@ OUT ACCEPT -dest 192.168.178.55 -p tcp -dport 53 # LAN DNS
 OUT ACCEPT -dest fddc:33e7:3fb3:0:3481:7006:c8b:1fda -p udp -dport 53 # LAN DNS v6
 OUT ACCEPT -dest fddc:33e7:3fb3:0:3481:7006:c8b:1fda -p tcp -dport 53 # LAN DNS v6
 |OUT ACCEPT -dest 192.168.178.55 -p tcp -dport 22 # SSH to the DNS box, disabled; enable temporarily when needed
+OUT ACCEPT -dest 192.168.178.120 -p tcp -dport 22 # SSH to the Hermes VM for setup; disable after setup
 OUT DROP -dest 192.168.178.0/24 # rest of LAN incl. Proxmox host
 OUT DROP -dest fddc:33e7:3fb3::/64 # LAN ULA
 OUT DROP -dest 2a02:8109:869b:b800::/64 # LAN global v6 prefix

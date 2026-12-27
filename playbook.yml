@@ -35,10 +35,10 @@
         name: node_exporter
       tags: [node_exporter]
 
-    - name: AI sandbox VM settings
+    - name: Settings of the VMs PBS does not back up (100, 104)
       ansible.builtin.import_role:
-        name: sandbox_vm
-      tags: [sandbox_vm]
+        name: vms
+      tags: [vms]
 
     - name: ZFS dataset properties
       ansible.builtin.import_role:
@@ -55,7 +55,7 @@
         name: backup_job
       tags: [backup_job]
 
-    - name: Restic backup of the AI sandbox
+    - name: Restic backups of VMs 100 and 104, from ZFS snapshots
       ansible.builtin.import_role:
-        name: sandbox_backup
-      tags: [sandbox_backup]
+        name: restic_backup
+      tags: [restic_backup]
