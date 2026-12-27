@@ -26,7 +26,7 @@ restic_backup_vms:
     vg: ubuntu-vg
     lv: ubuntu-lv
     mount: /mnt/sandbox
-    password: "{{ v_sandbox_backup.repo_password }}"
+    password: "{{ v_restic.repo_password }}"
     paths: ["{{ restic_backup_sandbox_home }}"]
     schedule: "*-*-* 00/2:15:00"
     forget: --keep-hourly 24 --keep-daily 14 --keep-weekly 8 --keep-monthly 12
@@ -35,11 +35,11 @@ restic_backup_vms:
         repository: "{{ restic_backup_local_path }}/sandbox"
         check_subset: 20%
       - name: b2
-        repository: "s3:s3.eu-central-003.backblazeb2.com/{{ v_sandbox_backup.b2.bucket }}/sandbox"
+        repository: "s3:s3.eu-central-003.backblazeb2.com/{{ v_restic.s3.ai_sandbox.bucket }}/sandbox"
         check_subset: 5%
         env:
-          AWS_ACCESS_KEY_ID: "{{ v_sandbox_backup.b2.key_id }}"
-          AWS_SECRET_ACCESS_KEY: "{{ v_sandbox_backup.b2.key }}"
+          AWS_ACCESS_KEY_ID: "{{ v_restic.s3.ai_sandbox.access_key }}"
+          AWS_SECRET_ACCESS_KEY: "{{ v_restic.s3.ai_sandbox.secret_key }}"
     # Paths are as the host sees them; a pattern without a slash matches that name anywhere.
     excludes:
       - "{{ restic_backup_sandbox_home }}/.cache"
@@ -83,7 +83,7 @@ restic_backup_vms:
     vg: ""
     lv: ""
     mount: "{{ restic_backup_hermes_root }}"
-    password: "{{ v_hermes_vm_backup.repo_password }}"
+    password: "{{ v_restic.repo_password }}"
     paths:
       - "{{ restic_backup_hermes_root }}/home/hermes/.hermes"
       - "{{ restic_backup_hermes_root }}/srv/hermes"
@@ -93,14 +93,12 @@ restic_backup_vms:
       - name: local
         repository: "{{ restic_backup_local_path }}/hermes-vm"
         check_subset: 20%
-      # Off until its bucket exists and the existing key is extended to it.
       - name: b2
-        enabled: false
-        repository: "s3:s3.eu-central-003.backblazeb2.com/{{ v_hermes_vm_backup.b2.bucket | default('TODO') }}/hermes-vm"
+        repository: "s3:s3.eu-central-003.backblazeb2.com/{{ v_restic.s3.hermes_vm.bucket }}/hermes-vm"
         check_subset: 5%
         env:
-          AWS_ACCESS_KEY_ID: "{{ v_sandbox_backup.b2.key_id }}"
-          AWS_SECRET_ACCESS_KEY: "{{ v_sandbox_backup.b2.key }}"
+          AWS_ACCESS_KEY_ID: "{{ v_restic.s3.hermes_vm.access_key }}"
+          AWS_SECRET_ACCESS_KEY: "{{ v_restic.s3.hermes_vm.secret_key }}"
     excludes:
       # Hermes' code checkout, venvs, tools and package caches; hermes-vm-playbook
       # reinstalls them. Uploads in .hermes/cache/{documents,images,audio} stay in.

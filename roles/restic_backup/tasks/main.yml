@@ -5,9 +5,10 @@
       - item.password | length >= 20
       - item.repos | selectattr('enabled', 'undefined') | map(attribute='repository') | select('search', 'TODO') | list | length == 0
       # An unquoted all-digit key ID turns into a number in YAML.
-      - v_sandbox_backup.b2.key_id is string
-      - v_sandbox_backup.b2.key_id != 'TODO'
-      - v_sandbox_backup.b2.key != 'TODO'
+      - v_restic.s3.ai_sandbox.access_key is string
+      - v_restic.s3.ai_sandbox.secret_key is string
+      - v_restic.s3.hermes_vm.access_key is string
+      - v_restic.s3.hermes_vm.secret_key is string
     fail_msg: Fill in the backup secrets for {{ item.name }} in vars/vault.sops.yml (see README).
     quiet: true
   loop: "{{ restic_backup_vms }}"

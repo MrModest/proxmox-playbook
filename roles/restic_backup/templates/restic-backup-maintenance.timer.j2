@@ -1,5 +1,5 @@
 [Unit]
-Description=Forget, prune and check {{ item.name }}'s restic repositories on a schedule
+Description=Forget, prune and check {{ item.0.name }}'s restic repositories on a schedule
 
 [Timer]
 OnCalendar={{ restic_backup_maintenance_schedule }}

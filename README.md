@@ -43,6 +43,7 @@ PBS keeps nothing that can't be rebuilt. The backups live on the passed-through 
 |---|---|
 | `encryption_key` | The client-side key in `/etc/pve/priv/storage/pbs-local.enc`. Without it no backup can be restored, so it is also in 1Password. |
 | `proxy_pem`, `proxy_key` | PBS's TLS certificate. Putting it back keeps the fingerprint the host pins (`pbs_fingerprint`). |
+| `s3.bucket` | The B2 bucket for the `s3-offsite` datastore |
 | `s3.access_key`, `s3.secret_key` | The B2 key for the PBS bucket |
 | `root_password` | Root login for the PBS web UI. Only used when installing. |
 
@@ -70,8 +71,8 @@ The AI sandbox (VM 100) and the Hermes VM (104) run agents with shell access, so
 | Paths | `/home/me` | `/home/hermes/.hermes`, `/srv/hermes` |
 | Mounted at | `/mnt/sandbox` | `/mnt/hermes-vm` |
 | Local repository | `/var/lib/restic/sandbox` | `/var/lib/restic/hermes-vm` |
-| B2 repository | `<bucket>/sandbox` | `<own bucket>/hermes-vm`, `enabled: false` until the bucket exists and the key reaches it |
-| Password | `v_sandbox_backup.repo_password` | `v_hermes_vm_backup.repo_password` |
+| B2 repository | `<bucket>/sandbox` | `<bucket>/hermes-vm` (own bucket, own key) |
+| Password | `v_restic.repo_password` | `v_restic.repo_password` |
 | Schedule | every two hours at :15 | every two hours at :45 |
 
 Keep a VM's mount point once it has snapshots. restic groups snapshots by path, so a new mount point would start a second history that `forget` never thins out.
@@ -125,7 +126,7 @@ The script writes these into node_exporter's textfile folder, one file per VM an
 
 1. In Backblaze B2, create a private bucket and set its lifecycle rule to keep prior versions for 30 days. restic's S3 backend only hides files, so anything a prune or an attacker removes stays recoverable for 30 days.
 2. Create an application key limited to that bucket.
-3. Put the bucket name and key in `vars/vault.sops.yml` with `sops vars/vault.sops.yml` (`v_sandbox_backup`). For another VM, add its own `repo_password` (for VM 104, `v_hermes_vm_backup.repo_password`, at least 20 characters) and, once its bucket exists, its bucket name. Then remove `enabled: false` from its `b2` entry. The file already holds VM 100's generated repository password. Copy it into your password manager: without it the backups cannot be read.
+3. Run `sops vars/vault.sops.yml` and set `bucket`, `access_key` and `secret_key` under `v_restic.s3.<vm>`. Quote the key ID in `access_key`. Each new VM needs its own key because a B2 key can't be extended to another bucket after it's created. Both VMs use `v_restic.repo_password`. Keep a copy in your password manager so you can restore the backups.
 4. Run `ansible-playbook playbook.yml --tags restic_backup`. It creates the dataset and missing repositories.
 
 ### Restore
