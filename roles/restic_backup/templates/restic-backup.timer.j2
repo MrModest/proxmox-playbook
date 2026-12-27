@@ -1,8 +1,8 @@
 [Unit]
-Description=Back up {{ item.name }} with restic on a schedule
+Description=Back up {{ item.0.name }} with restic on a schedule
 
 [Timer]
-OnCalendar={{ item.schedule }}
+OnCalendar={{ item.0.schedule }}
 RandomizedDelaySec=5m
 Persistent=true
 

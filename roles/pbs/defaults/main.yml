@@ -35,7 +35,7 @@ pbs_datasets:
     props: {quota: 128G, reservation: 128G}
 
 pbs_s3_enabled: true
-pbs_s3_bucket: pbs-elitedesk-2026-12-15t18-50-00z
+pbs_s3_bucket: "{{ v_pbs.s3.bucket }}"
 pbs_s3_region: eu-central-003
 
 # The host's storage for PBS. Off when testing with a throwaway VM.
