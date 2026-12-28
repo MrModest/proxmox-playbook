@@ -68,14 +68,14 @@ The AI sandbox (VM 100) and the Hermes VM (104) run agents with shell access, so
 
 | | ai-sandbox (VM 100) | hermes-vm (VM 104) |
 |---|---|---|
-| Paths | `/home/me` | `/home/hermes/.hermes`, `/srv/hermes` |
+| Paths | `/home/me` | `/home/hermes/.hermes`, `/srv/hermes`, and Hindsight's `/home/hermes/.pg0/instances` and `/home/hermes/.hindsight` |
 | Mounted at | `/mnt/sandbox` | `/mnt/hermes-vm` |
 | Local repository | `/var/lib/restic/sandbox` | `/var/lib/restic/hermes-vm` |
 | B2 repository | `<bucket>/sandbox` | `<bucket>/hermes-vm` (own bucket, own key) |
 | Password | `v_restic.repo_password` | `v_restic.repo_password` |
 | Schedule | every two hours at :15 | every two hours at :45 |
 
-Keep a VM's mount point once it has snapshots. restic groups snapshots by path, so a new mount point would start a second history that `forget` never thins out.
+`forget` groups snapshots by host only (`--group-by host`), so adding a path, as VM 104 did for Hindsight, keeps one history. Still keep a VM's mount point once it has snapshots: restic finds the parent snapshot by path, so a new mount point makes the next backup read every file again.
 
 ### Repositories
 

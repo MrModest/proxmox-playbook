@@ -87,6 +87,10 @@ restic_backup_vms:
     paths:
       - "{{ restic_backup_hermes_root }}/home/hermes/.hermes"
       - "{{ restic_backup_hermes_root }}/srv/hermes"
+      # Hindsight memory: its Postgres data and the daemon's settings. pg0's own
+      # Postgres binaries (~/.pg0/installation) are fetched again on first start.
+      - "{{ restic_backup_hermes_root }}/home/hermes/.pg0/instances"
+      - "{{ restic_backup_hermes_root }}/home/hermes/.hindsight"
     schedule: "*-*-* 00/2:45:00"
     forget: --keep-hourly 24 --keep-daily 14 --keep-weekly 8 --keep-monthly 12
     repos:
