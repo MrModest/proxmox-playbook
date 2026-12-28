@@ -168,7 +168,7 @@ backup() {
 maintenance_repo() { # $1 = repository name
   local repo=$1 count
   # shellcheck disable=SC2086 # FORGET holds several flags
-  in_repo "$repo" restic forget --host "$VM" $FORGET --prune || return 1
+  in_repo "$repo" restic forget --host "$VM" --group-by host $FORGET --prune || return 1
   in_repo "$repo" sh -c 'restic check --read-data-subset="$CHECK_SUBSET"' || return 1
   count=$(in_repo "$repo" restic snapshots --host "$VM" --json | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')
   {
