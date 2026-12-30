@@ -1,0 +1,65 @@
+#!/usr/bin/python3
+"""Publish rpool integrity metrics without scanning or modifying the pool."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+POOL = "rpool"
+OUTPUT = Path("/var/lib/prometheus/node-exporter/zfs_health.prom")
+
+
+def leaf_devices(vdevs):
+    for vdev in vdevs.values():
+        if vdev.get("vdevs"):
+            yield from leaf_devices(vdev["vdevs"])
+        elif vdev.get("vdev_type") in {"disk", "file"}:
+            yield vdev
+
+
+def escape_label(value):
+    return value.replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
+
+
+def metrics(pool):
+    yield "# HELP zfs_pool_data_errors Known data errors reported by zpool status."
+    yield "# TYPE zfs_pool_data_errors gauge"
+    yield f'zfs_pool_data_errors{{pool="{POOL}"}} {int(pool["error_count"])}'
+    yield "# HELP zfs_vdev_errors Read, write and checksum errors recorded for a ZFS device."
+    yield "# TYPE zfs_vdev_errors gauge"
+    devices = list(leaf_devices(pool["vdevs"]))
+    if not devices:
+        raise ValueError(f"No leaf devices found in {POOL}")
+    for vdev in devices:
+        device = escape_label(vdev["name"])
+        guid = int(vdev["guid"])
+        for kind in ("read", "write", "checksum"):
+            value = int(vdev[f"{kind}_errors"])
+            yield f'zfs_vdev_errors{{pool="{POOL}",device="{device}",guid="{guid}",kind="{kind}"}} {value}'
+
+
+def main():
+    status = subprocess.check_output(
+        ["/usr/sbin/zpool", "status", "-j", "--json-int", POOL],
+        text=True,
+        timeout=15,
+    )
+    readings = "\n".join(metrics(json.loads(status)["pools"][POOL])) + "\n"
+    temporary = tempfile.NamedTemporaryFile(
+        mode="w", dir=OUTPUT.parent, prefix=".zfs_health.", delete=False
+    )
+    temporary_path = Path(temporary.name)
+    try:
+        with temporary:
+            temporary.write(readings)
+            os.fchmod(temporary.fileno(), 0o644)
+        temporary_path.replace(OUTPUT)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    main()
