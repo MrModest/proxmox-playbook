@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh rpool integrity metrics every minute
+
+[Timer]
+OnActiveSec=1s
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
